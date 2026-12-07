@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EasyCutter</title>
+<meta name="description" content="Right-click any audio or video file, Trim File, done. A 43 KB Windows tool.">
+<link rel="icon" href="icon.png">
+<style>
+  :root { --bg: #0b0b0b; --fg: #fff; --muted: #8a8a8a; --line: #1c1c1c; --accent: #ffcc00; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 72px 20px 48px; }
+  header { text-align: center; }
+  header img { width: 88px; height: 88px; }
+  h1 { font-size: clamp(36px, 7vw, 56px); letter-spacing: -0.02em; margin-top: 18px; }
+  .tag { font-size: clamp(20px, 3.4vw, 26px); margin-top: 6px; }
+  .tag b { color: var(--accent); font-weight: 600; }
+  .sub { color: var(--muted); margin-top: 10px; }
+  .btn { display: inline-block; margin-top: 30px; background: var(--accent); color: #000; font-weight: 700;
+         padding: 14px 28px; border-radius: 10px; text-decoration: none; font-size: 18px; }
+  .btn:hover { opacity: .88; }
+  .small { color: var(--muted); font-size: 14px; margin-top: 10px; }
+  .shot { width: 100%; border-radius: 12px; border: 1px solid var(--line); margin-top: 52px; display: block; }
+  ol { list-style: none; padding: 0; margin-top: 56px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  li { background: #141414; border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  li span { color: var(--accent); font-weight: 700; display: block; margin-bottom: 4px; }
+  h2 { font-size: 20px; margin-top: 56px; }
+  p.body { color: #cfcfcf; margin-top: 8px; }
+  code { background: #1c1c1c; padding: 1px 6px; border-radius: 5px; font-size: 15px; }
+  a { color: var(--fg); }
+  footer { color: var(--muted); font-size: 14px; margin-top: 64px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.png" alt="">
+    <h1>EasyCutter</h1>
+    <p class="tag">Right-click. <b>Trim File.</b> Done.</p>
+    <p class="sub">Trim any audio or video in seconds. 43 KB. No installer, no ads, no account.</p>
+    <a class="btn" href="https://github.com/sscoob/easycutter/releases/latest/download/EasyCutter.exe">Download for Windows</a>
+    <p class="small">Windows 10 / 11 · free and open source</p>
+  </header>
+
+  <img class="shot" src="screenshot.png" alt="EasyCutter window with a selection on an mp3 file">
+
+  <ol>
+    <li><span>1</span>Download and double-click <code>EasyCutter.exe</code> once. It adds <b>Trim File</b> to your right-click menu.</li>
+    <li><span>2</span>Right-click any audio or video file and pick <b>Trim File</b>.</li>
+    <li><span>3</span>Drag the yellow handles, hit <b>Save trim</b>. A new file appears next to the original.</li>
+  </ol>
+
+  <h2>Works with</h2>
+  <p class="body">mp3, m4a, wav, wma, mp4, mov, mkv, webm, avi, wmv, using the engine built into Windows. Add <code>ffmpeg.exe</code> next to it for flac, ogg, opus and more.</p>
+
+  <h2>Keys</h2>
+  <p class="body"><code>Space</code> play · <code>I</code> / <code>O</code> set start / end · <code>←</code> <code>→</code> nudge · <code>Enter</code> save · <code>Esc</code> close</p>
+
+  <h2>"Windows protected your PC"?</h2>
+  <p class="body">The exe isn't code-signed. Click <b>More info → Run anyway</b>. The whole app is one readable source file on <a href="https://github.com/sscoob/easycutter">GitHub</a>.</p>
+
+  <footer><a href="https://github.com/sscoob/easycutter">Source on GitHub</a> · MIT license</footer>
+</main>
+</body>
+</html>
