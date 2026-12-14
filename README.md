@@ -3,7 +3,7 @@
 <h1 align="center">EasyCutter</h1>
 
 <p align="center"><b>Right-click any audio or video file → Trim File. Done.</b><br>
-A 43 KB Windows tool. No installer, no ads, no account, nothing else to download.</p>
+A 96 KB Windows tool. No installer, no ads, no account, nothing else to download.</p>
 
 <p align="center"><a href="https://github.com/sscoob/easycutter/releases/latest/download/EasyCutter.exe"><b>⬇ Download EasyCutter.exe</b></a> · <a href="https://sscoob.github.io/easycutter/">Website</a></p>
 
@@ -13,27 +13,45 @@ A 43 KB Windows tool. No installer, no ads, no account, nothing else to download
 
 1. Download `EasyCutter.exe` and double-click it once. That adds **Trim File** to your right-click menu (just for your user, no admin needed).
 2. Right-click any audio or video file → **Trim File**.
-3. Drag the yellow handles, press **Save trim**. The new file lands next to the original as `name (trim).mp3`. Your original is never touched.
+3. Drag the yellow handles, adjust volume or fades if you want, press **Save trim**. The new file lands next to the original as `name (trim).mp3`. Your original is never touched.
 
 > Windows 11 with the new menu: Trim File is under **Show more options** (or Shift + right-click).
+
+## What's inside
+
+- **Waveform timeline** with mouse-wheel **zoom (up to 40×)**, pan, hover time preview, snap-to-playhead, and draggable selection window (grab the yellow top/bottom edge or Alt+drag).
+- **Preview & clip volume** — separate listening volume (remembered across sessions) and exported **Clip vol (0% Mute → 200% Boost)**.
+- **Fade in / out** (`0.5s`, `1s`, `2s`), **Loop selection**, **Playback speed** (`0.5×`–`2×`), and **Undo / Redo**.
+- **1-click output modes** — extract **Audio only** or **Mute video** from videos, or convert audio to MP3 / WAV / M4A.
+- **Click any timestamp** to type an exact start, end, or duration.
+- **Estimated output size**, **Save as…**, cancelable exports, drag-and-drop new files onto the editor, recent files on Home, and **Copy file** (`Ctrl+C`) after saving so you can paste straight into Discord or anywhere else.
 
 ### Keys
 
 | Key | Does |
 | --- | --- |
-| Space | Play / pause the selection |
-| I / O | Set start / end at the playhead |
-| ← → | Nudge playhead 0.1 s (Shift = 1 s) |
-| Enter | Save |
-| Esc | Close |
+| Space / Click stage | Play / pause the selection (double-click to maximize) |
+| I / O (or `[` / `]`) | Set start / end at the playhead |
+| ← → | Nudge playhead 0.1 s (`Shift` = 1 s · `Ctrl` = 1 frame) |
+| ↑ ↓ / M | Preview volume / Mute |
+| L | Toggle loop selection |
+| P / Shift+P | Preview from start / preview last 2 s before end |
+| Home / End | Jump to start / end handle |
+| Wheel on timeline | Zoom in / out (`Ctrl+0` resets) |
+| R | Reset trim & output options |
+| Ctrl+Z / Ctrl+Y | Undo / Redo |
+| Enter / Ctrl+S | Save trim (`Ctrl+Shift+S` = Save as…) |
+| Ctrl+C / Ctrl+O | Copy saved file / Open another file |
+| ? or F1 | Show all shortcuts |
+| Esc | Close overlay / cancel save / quit |
 
 ## Formats
 
 Uses the media engine built into Windows, so it works out of the box with:
 **mp3, m4a, wav, wma, mp4, mov, mkv, webm, avi, wmv**.
-mkv, mov, webm and avi are saved as mp4.
+mkv, mov, webm and avi are saved as mp4. Pure `.wav` volume/fade exports also work without `ffmpeg`.
 
-Want **flac, ogg, opus** and other formats too? Put [`ffmpeg.exe`](https://www.gyan.dev/ffmpeg/builds/) next to `EasyCutter.exe` (or anywhere on your PATH). EasyCutter uses it automatically when Windows can't handle a file.
+Want **flac, ogg, opus**, waveform for compressed files, or volume boost/fade on MP3/MP4? Put [`ffmpeg.exe`](https://www.gyan.dev/ffmpeg/builds/) next to `EasyCutter.exe` (or anywhere on your PATH). EasyCutter detects and uses it automatically.
 
 ## Notes
 

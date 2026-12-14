@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EasyCutter</title>
-<meta name="description" content="Right-click any audio or video file, Trim File, done. A 43 KB Windows tool.">
+<meta name="description" content="Right-click any audio or video file, Trim File, done. A 96 KB Windows tool.">
 <link rel="icon" href="icon.png">
 <style>
   :root { --bg: #0b0b0b; --fg: #fff; --muted: #8a8a8a; --line: #1c1c1c; --accent: #ffcc00; }
@@ -38,24 +38,27 @@
     <img src="icon.png" alt="">
     <h1>EasyCutter</h1>
     <p class="tag">Right-click. <b>Trim File.</b> Done.</p>
-    <p class="sub">Trim any audio or video in seconds. 43 KB. No installer, no ads, no account.</p>
+    <p class="sub">Trim any audio or video in seconds. 96 KB. No installer, no ads, no account.</p>
     <a class="btn" href="https://github.com/sscoob/easycutter/releases/latest/download/EasyCutter.exe">Download for Windows</a>
-    <p class="small">Windows 10 / 11 · free and open source</p>
+    <p class="small">Windows 10 / 11 · free and open source · v1.1.0</p>
   </header>
 
-  <img class="shot" src="screenshot.png" alt="EasyCutter window with a selection on an mp3 file">
+  <img class="shot" src="screenshot.png" alt="EasyCutter window with waveform, volume controls, and trim selection">
 
   <ol>
     <li><span>1</span>Download and double-click <code>EasyCutter.exe</code> once. It adds <b>Trim File</b> to your right-click menu.</li>
     <li><span>2</span>Right-click any audio or video file and pick <b>Trim File</b>.</li>
-    <li><span>3</span>Drag the yellow handles, hit <b>Save trim</b>. A new file appears next to the original.</li>
+    <li><span>3</span>Drag the yellow handles, tweak clip volume or fades, hit <b>Save trim</b>. Copy straight to clipboard or open in folder.</li>
   </ol>
 
+  <h2>Highlights</h2>
+  <p class="body">Live waveform timeline with 40× mouse-wheel zoom, preview &amp; export volume (0–200%), fade in/out, loop, playback speed (0.5×–2×), audio extraction &amp; mute-video modes, clickable exact timestamps, undo/redo, and 1-click Copy file.</p>
+
   <h2>Works with</h2>
-  <p class="body">mp3, m4a, wav, wma, mp4, mov, mkv, webm, avi, wmv, using the engine built into Windows. Add <code>ffmpeg.exe</code> next to it for flac, ogg, opus and more.</p>
+  <p class="body">mp3, m4a, wav, wma, mp4, mov, mkv, webm, avi, wmv, using the engine built into Windows. Add <code>ffmpeg.exe</code> next to it for flac, ogg, opus, compressed waveforms, and volume/fade export on all formats.</p>
 
   <h2>Keys</h2>
-  <p class="body"><code>Space</code> play · <code>I</code> / <code>O</code> set start / end · <code>←</code> <code>→</code> nudge · <code>Enter</code> save · <code>Esc</code> close</p>
+  <p class="body"><code>Space</code> play · <code>I</code> / <code>O</code> cut · <code>←</code> <code>→</code> nudge · <code>↑</code> <code>↓</code> / <code>M</code> volume / mute · <code>L</code> loop · <code>Wheel</code> zoom · <code>Ctrl+Z</code> undo · <code>Enter</code> save · <code>Ctrl+C</code> copy file · <code>?</code> all keys</p>
 
   <h2>"Windows protected your PC"?</h2>
   <p class="body">The exe isn't code-signed. Click <b>More info → Run anyway</b>. The whole app is one readable source file on <a href="https://github.com/sscoob/easycutter">GitHub</a>.</p>

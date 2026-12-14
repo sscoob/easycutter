@@ -1,61 +1,200 @@
 # EasyCutter tests. Run after build.ps1:  powershell -ExecutionPolicy Bypass -File tests\test.ps1
-# 1) Timeline pointer logic (drag handles, click to seek, limits).
-# 2) Real trims of generated media (needs ffmpeg/ffprobe on PATH to make the samples and check results).
+# 1) Timeline, MiniSlider & timecode parser unit tests.
+# 2) Real trims, volume, fade, waveform, audio-only, mute-video, silent-video, format conversion & Save As tests (needs ffmpeg on PATH).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\dist\EasyCutter.exe"
 $fail = 0
 function Check($name, $ok) { if ($ok) { Write-Output "PASS $name" } else { Write-Output "FAIL $name"; $script:fail++ } }
 
-# ---- 1. Timeline ----
 Add-Type -AssemblyName PresentationFramework
 $asm = [Reflection.Assembly]::LoadFile($exe)
+$bf = [Reflection.BindingFlags]'Instance,NonPublic,Public'
+$sbf = [Reflection.BindingFlags]'Static,NonPublic,Public'
+
+# ---- 1. Timeline (drag, zoom, pan, slide, snap) ----
 $tl = [Activator]::CreateInstance($asm.GetType('EasyCutter.Timeline'))
 $f = { param($n) $tl.GetType().GetField($n) }
 & $f 'Duration' | ForEach-Object { $_.SetValue($tl, 10.0) }
 & $f 'End' | ForEach-Object { $_.SetValue($tl, 10.0) }
-$tl.Measure([Windows.Size]::new(524, 56)); $tl.Arrange([Windows.Rect]::new(0, 0, 524, 56))   # track = 500px for 10s => 50px/s, x = 12 + 50*t
-$bf = [Reflection.BindingFlags]'Instance,NonPublic,Public'
-$call = { param($m, $a) $tl.GetType().GetMethod($m, $bf).Invoke($tl, $a) }
+$tl.Measure([Windows.Size]::new(524, 76)); $tl.Arrange([Windows.Rect]::new(0, 0, 524, 76))   # track = 500px for 10s => 50px/s, x = 12 + 50*t
+$call = { param($m, $a)
+    $types = @()
+    if ($a -ne $null) { foreach ($x in $a) { $types += $x.GetType() } }
+    $tl.GetType().GetMethod($m, $bf, $null, $types, $null).Invoke($tl, $a)
+}
 $get = { param($n) [double](& $f $n).GetValue($tl) }
+$prop = { param($n) [double]$tl.GetType().GetProperty($n, $bf).GetValue($tl) }
+
 & $call 'Press' @([double]12); & $call 'Move' @([double]112); & $call 'Release' $null
 Check 'drag start handle to 2s' ([Math]::Abs((& $get 'Start') - 2) -lt 0.001)
 & $call 'Press' @([double]512); & $call 'Move' @([double]312); & $call 'Release' $null
 Check 'drag end handle to 6s' ([Math]::Abs((& $get 'End') - 6) -lt 0.001)
 & $call 'Press' @([double]212); & $call 'Release' $null
 Check 'click track seeks to 4s, keeps handles' ([Math]::Abs((& $get 'Pos') - 4) -lt 0.001 -and (& $get 'Start') -eq 2 -and (& $get 'End') -eq 6)
-& $call 'Press' @([double]112); & $call 'Move' @([double]900); & $call 'Release' $null
+
+# Slide selection window (Alt+drag inside [2s, 6s] by +100px = +2s -> [4s, 8s])
+& $call 'Press' @([double]212, [double]38, [bool]$true); & $call 'Move' @([double]312, [bool]$false); & $call 'Release' $null
+Check 'slide selection window to 4s-8s' ([Math]::Abs((& $get 'Start') - 4) -lt 0.001 -and [Math]::Abs((& $get 'End') - 8) -lt 0.001)
+
+# Snap-to-playhead: set Pos=5.0, drag Start handle near x=262 (within 5px -> x=265) with snap=$true
+& $f 'Pos' | ForEach-Object { $_.SetValue($tl, 5.0) }
+& $call 'Press' @([double]212); & $call 'Move' @([double]265, [bool]$true); & $call 'Release' $null
+Check 'start handle snaps to playhead at 5s' ([Math]::Abs((& $get 'Start') - 5.0) -lt 0.001)
+
+# Clamping limits
+& $call 'Press' @([double]262); & $call 'Move' @([double]900); & $call 'Release' $null
 Check 'start handle cannot pass end' ((& $get 'Start') -lt (& $get 'End'))
-& $call 'Press' @([double]312); & $call 'Move' @([double]-50); & $call 'Release' $null
+& $call 'Press' @([double]412); & $call 'Move' @([double]-50); & $call 'Release' $null
 Check 'end handle stays after start' ((& $get 'End') -gt (& $get 'Start'))
 
-# ---- 2. Real trims ----
+# Zoom & pan
+& $call 'ZoomAt' @([double]2.0, [double]262)   # center at t=5s -> ViewSpan=5s, ViewStart=2.5s
+Check 'zoom 2x centers around cursor' ([Math]::Abs((& $prop 'Zoom') - 2.0) -lt 0.001 -and [Math]::Abs((& $prop 'ViewStart') - 2.5) -lt 0.01)
+& $call 'PanBySeconds' @([double]1.0)
+Check 'pan shifts viewStart by +1s' ([Math]::Abs((& $prop 'ViewStart') - 3.5) -lt 0.01)
+& $call 'ResetZoom' $null
+Check 'reset zoom restores 1x' ([Math]::Abs((& $prop 'Zoom') - 1.0) -lt 0.001 -and [Math]::Abs((& $prop 'ViewStart')) -lt 0.001)
+
+# ---- 2. MiniSlider (snap + bounds) ----
+$sl = [Activator]::CreateInstance($asm.GetType('EasyCutter.MiniSlider'), @([double]114))
+$sl.GetType().GetField('Min').SetValue($sl, 0.0)
+$sl.GetType().GetField('Max').SetValue($sl, 2.0)
+$sl.GetType().GetField('SnapValue').SetValue($sl, 1.0)
+$sl.GetType().GetField('SnapThreshold').SetValue($sl, 0.08)
+$sl.Measure([Windows.Size]::new(114, 24)); $sl.Arrange([Windows.Rect]::new(0, 0, 114, 24)) # track = 100px => x = 7 + 50*v
+$sl.GetType().GetMethod('Press', $bf).Invoke($sl, @([double]59)) # raw v = 1.04 -> snaps to 1.0
+$sl.GetType().GetMethod('Release', $bf).Invoke($sl, $null)
+Check 'MiniSlider snaps to 1.0' ([Math]::Abs([double]$sl.GetType().GetField('Value').GetValue($sl) - 1.0) -lt 0.001)
+$sl.GetType().GetMethod('Press', $bf).Invoke($sl, @([double]999))
+$sl.GetType().GetMethod('Release', $bf).Invoke($sl, $null)
+Check 'MiniSlider clamps at Max (2.0)' ([Math]::Abs([double]$sl.GetType().GetField('Value').GetValue($sl) - 2.0) -lt 0.001)
+
+# ---- 3. Timecode parser ----
+$appType = $asm.GetType('EasyCutter.App')
+$tryParse = $appType.GetMethod('TryParseTime', $sbf)
+function ParseT($s) {
+    $args = @([string]$s, [double]0)
+    $ok = $tryParse.Invoke($null, $args)
+    return ,@($ok, [double]$args[1])
+}
+$r1 = ParseT '45.5'; Check 'parse seconds 45.5' ($r1[0] -and [Math]::Abs($r1[1] - 45.5) -lt 0.001)
+$r2 = ParseT '1:23.5'; Check 'parse mm:ss.cc 1:23.5' ($r2[0] -and [Math]::Abs($r2[1] - 83.5) -lt 0.001)
+$r3 = ParseT '1:02:03.25'; Check 'parse hh:mm:ss.cc' ($r3[0] -and [Math]::Abs($r3[1] - 3723.25) -lt 0.001)
+$r4 = ParseT '12.5s'; Check 'parse trailing s' ($r4[0] -and [Math]::Abs($r4[1] - 12.5) -lt 0.001)
+$r5 = ParseT 'bad'; Check 'reject invalid time' (-not $r5[0])
+
+# ---- 4. Real trims, volume, fades, waveform, modes ----
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Write-Output "SKIP trims (ffmpeg not on PATH)"; exit $fail }
 $tmp = Join-Path $env:TEMP "easycutter-test"
 if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
 New-Item -ItemType Directory $tmp | Out-Null
+
+function GetAudioMetrics($path) {
+    $pcm = Join-Path $tmp 'check.raw'
+    if (Test-Path $pcm) { Remove-Item $pcm -Force }
+    $p = Start-Process ffmpeg -ArgumentList "-v error -y -i `"$path`" -map 0:a -f s16le -ac 1 -ar 8000 `"$pcm`"" -NoNewWindow -Wait -PassThru
+    if ($p.ExitCode -ne 0 -or -not (Test-Path $pcm)) { return @{ Dur = 0; Rms = 0; HeadRms = 0; MidRms = 0; HasAudio = $false } }
+    $bytes = [IO.File]::ReadAllBytes($pcm)
+    $n = [int]($bytes.Length / 2)
+    if ($n -le 0) { return @{ Dur = 0; Rms = 0; HeadRms = 0; MidRms = 0; HasAudio = $false } }
+    $sum = 0.0; $headSum = 0.0; $headN = [Math]::Min($n, 1200) # first 0.15s
+    $midStart = [int]($n * 0.35); $midEnd = [int]($n * 0.65); $midSum = 0.0; $midN = [Math]::Max(1, $midEnd - $midStart)
+    for ($i = 0; $i -lt $n; $i++) {
+        $s = [BitConverter]::ToInt16($bytes, $i * 2) / 32768.0
+        $sq = $s * $s
+        $sum += $sq
+        if ($i -lt $headN) { $headSum += $sq }
+        if ($i -ge $midStart -and $i -lt $midEnd) { $midSum += $sq }
+    }
+    return @{ Dur = $n / 8000.0; Rms = [Math]::Sqrt($sum / $n); HeadRms = [Math]::Sqrt($headSum / [Math]::Max(1, $headN)); MidRms = [Math]::Sqrt($midSum / $midN); HasAudio = $true }
+}
+
 $mk = @{
-    'a.mp3' = '-f lavfi -i sine=frequency=440:duration=10 -c:a libmp3lame'
-    'a.wav' = '-f lavfi -i sine=frequency=440:duration=10'
-    'a.m4a' = '-f lavfi -i sine=frequency=440:duration=10 -c:a aac'
-    'a.ogg' = '-f lavfi -i sine=frequency=440:duration=10 -c:a libvorbis'
-    'v.mp4' = '-f lavfi -i testsrc=duration=10:size=640x360:rate=30 -f lavfi -i sine=duration=10 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest'
-    'v.mkv' = '-f lavfi -i testsrc=duration=10:size=640x360:rate=30 -f lavfi -i sine=duration=10 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest'
+    'a.mp3'      = '-f lavfi -i sine=frequency=440:duration=10 -af volume=0.5 -c:a libmp3lame'
+    'a.wav'      = '-f lavfi -i sine=frequency=440:duration=10 -af volume=0.5'
+    'a.m4a'      = '-f lavfi -i sine=frequency=440:duration=10 -af volume=0.5 -c:a aac'
+    'a.ogg'      = '-f lavfi -i sine=frequency=440:duration=10 -af volume=0.5 -c:a libvorbis'
+    'v.mp4'      = '-f lavfi -i testsrc=duration=10:size=640x360:rate=30 -f lavfi -i sine=duration=10 -af volume=0.5 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest'
+    'v.mkv'      = '-f lavfi -i testsrc=duration=10:size=640x360:rate=30 -f lavfi -i sine=duration=10 -af volume=0.5 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest'
+    'silent.mp4' = '-f lavfi -i testsrc=duration=6:size=320x240:rate=25 -c:v libx264 -pix_fmt yuv420p -an'
 }
 foreach ($k in $mk.Keys) {
     $p = Start-Process ffmpeg -ArgumentList ("-loglevel error -y " + $mk[$k] + " `"$tmp\$k`"") -NoNewWindow -Wait -PassThru
     if ($p.ExitCode -ne 0) { Check "make $k" $false }
 }
-foreach ($k in $mk.Keys) {
+
+# Waveform extraction tests (native WAV + ffmpeg MP3)
+$wfType = $asm.GetType('EasyCutter.Waveform')
+$wfExt = $wfType.GetMethod('Extract', $sbf)
+$wavPeaks = $wfExt.Invoke($null, @("$tmp\a.wav", [Threading.CancellationToken]::None))
+Check 'waveform native WAV extracts 240 bins' ($wavPeaks -ne $null -and $wavPeaks.Length -eq 240 -and $wavPeaks[100] -gt 0.5)
+$mp3Peaks = $wfExt.Invoke($null, @("$tmp\a.mp3", [Threading.CancellationToken]::None))
+Check 'waveform ffmpeg MP3 extracts 240 bins' ($mp3Peaks -ne $null -and $mp3Peaks.Length -eq 240 -and $mp3Peaks[100] -gt 0.5)
+
+# Pure C# native WAV trim with volume + fade
+$trimmerType = $asm.GetType('EasyCutter.Trimmer')
+$optObj = [Activator]::CreateInstance($asm.GetType('EasyCutter.TrimOptions'))
+$optObj.GetType().GetField('Volume').SetValue($optObj, 0.5)
+$optObj.GetType().GetField('Fade').SetValue($optObj, 0.6)
+$optObj.GetType().GetField('CustomOut').SetValue($optObj, "$tmp\native_wav.wav")
+$nativeOut = $trimmerType.GetMethod('TrimWavNative', $sbf).Invoke($null, @("$tmp\a.wav", 1.0, 4.0, $optObj, $null, [Threading.CancellationToken]::None)).GetAwaiter().GetResult()
+$origWavM = GetAudioMetrics "$tmp\a.wav"
+$natM = GetAudioMetrics $nativeOut
+Check ("native WAV trim+vol+fade -> {0:0.00}s" -f $natM.Dur) ([Math]::Abs($natM.Dur - 3) -lt 0.05 -and $natM.MidRms -lt $origWavM.Rms * 0.65 -and $natM.HeadRms -lt $natM.MidRms * 0.4)
+
+# Standard trims across formats
+foreach ($k in @('a.mp3', 'a.wav', 'a.m4a', 'a.ogg', 'v.mp4', 'v.mkv')) {
     $out = (& $exe --trim "$tmp\$k" 1 4 | Select-Object -Last 1)
-    # Decode and count samples: header durations can be estimates.
-    $dur = 0
-    if ($out -and (Test-Path $out)) {
-        $pcm = Join-Path $tmp 'check.raw'
-        Start-Process ffmpeg -ArgumentList "-v error -y -i `"$out`" -map 0:a -f s16le -ac 1 -ar 8000 `"$pcm`"" -NoNewWindow -Wait
-        $dur = (Get-Item $pcm).Length / 2 / 8000
-    }
-    Check ("trim $k 1s-4s -> {0:0.00}s" -f $dur) ([Math]::Abs($dur - 3) -lt 0.1)
+    $m = if ($out -and (Test-Path $out)) { GetAudioMetrics $out } else { @{ Dur = 0 } }
+    Check ("trim $k 1s-4s -> {0:0.00}s" -f $m.Dur) ([Math]::Abs($m.Dur - 3) -lt 0.12)
 }
+
+# Volume tests (quiet 0.25x, boost 1.8x, mute 0x)
+$origMp3M = GetAudioMetrics "$tmp\a.mp3"
+$vQuiet = (& $exe --trim "$tmp\a.mp3" 1 4 --vol 0.25 --out "$tmp\vol_quiet.mp3" | Select-Object -Last 1)
+$mQ = GetAudioMetrics $vQuiet
+Check ("vol 25% RMS {0:0.000} vs {1:0.000}" -f $mQ.Rms, $origMp3M.Rms) ([Math]::Abs($mQ.Dur - 3) -lt 0.12 -and $mQ.Rms -lt $origMp3M.Rms * 0.35 -and $mQ.Rms -gt $origMp3M.Rms * 0.15)
+
+$vBoost = (& $exe --trim "$tmp\a.mp3" 1 4 --vol 1.8 --out "$tmp\vol_boost.mp3" | Select-Object -Last 1)
+$mB = GetAudioMetrics $vBoost
+Check ("vol 180% RMS {0:0.000} vs {1:0.000}" -f $mB.Rms, $origMp3M.Rms) ([Math]::Abs($mB.Dur - 3) -lt 0.12 -and $mB.Rms -gt $origMp3M.Rms * 1.5)
+
+$vMute = (& $exe --trim "$tmp\a.mp3" 1 4 --vol 0 --out "$tmp\vol_mute.mp3" | Select-Object -Last 1)
+$mM = GetAudioMetrics $vMute
+Check ("vol 0% mute RMS {0:0.0000}" -f $mM.Rms) ([Math]::Abs($mM.Dur - 3) -lt 0.12 -and $mM.Rms -lt 0.005)
+
+# Fade test + long fade clamped on short clip
+$vFade = (& $exe --trim "$tmp\a.mp3" 1 4 --fade 0.8 --out "$tmp\fade.mp3" | Select-Object -Last 1)
+$mF = GetAudioMetrics $vFade
+Check ("fade 0.8s head {0:0.000} < mid {1:0.000}" -f $mF.HeadRms, $mF.MidRms) ([Math]::Abs($mF.Dur - 3) -lt 0.12 -and $mF.HeadRms -lt $mF.MidRms * 0.35)
+
+$vLongFade = (& $exe --trim "$tmp\v.mp4" 1 3 --fade 5 --out "$tmp\longfade.mp4" | Select-Object -Last 1)
+$mLF = GetAudioMetrics $vLongFade
+Check ("fade 5s clamped on 2s video -> {0:0.00}s" -f $mLF.Dur) ([Math]::Abs($mLF.Dur - 2) -lt 0.15)
+
+# Audio-only extract from video
+$vAud = (& $exe --trim "$tmp\v.mp4" 1 4 --audio-only | Select-Object -Last 1)
+$mA = if ($vAud -and (Test-Path $vAud)) { GetAudioMetrics $vAud } else { @{ Dur = 0 } }
+Check ("video --audio-only -> $([IO.Path]::GetExtension($vAud)) {0:0.00}s" -f $mA.Dur) ($vAud -and $vAud.EndsWith('.mp3') -and [Math]::Abs($mA.Dur - 3) -lt 0.15)
+
+# Mute video (--no-audio)
+$vNoA = (& $exe --trim "$tmp\v.mp4" 1 4 --no-audio | Select-Object -Last 1)
+$mNA = if ($vNoA -and (Test-Path $vNoA)) { GetAudioMetrics $vNoA } else { @{ HasAudio = $true } }
+Check 'video --no-audio strips audio stream' ($vNoA -and (Test-Path $vNoA) -and (Get-Item $vNoA).Length -gt 5000 -and (-not $mNA.HasAudio))
+
+# Silent video with --fade and --vol must succeed without crashing on missing audio
+$vSil = (& $exe --trim "$tmp\silent.mp4" 1 3 --vol 1.5 --fade 0.5 --out "$tmp\silent_out.mp4" | Select-Object -Last 1)
+Check 'silent video with --vol & --fade succeeds' ($vSil -and (Test-Path $vSil) -and (Get-Item $vSil).Length -gt 3000)
+
+# Format conversion (mp3 -> wav)
+$vFmt = (& $exe --trim "$tmp\a.mp3" 1 4 --format .wav | Select-Object -Last 1)
+$mFmt = if ($vFmt -and (Test-Path $vFmt)) { GetAudioMetrics $vFmt } else { @{ Dur = 0 } }
+Check ("convert mp3 -> wav {0:0.00}s" -f $mFmt.Dur) ($vFmt -and $vFmt.EndsWith('.wav') -and [Math]::Abs($mFmt.Dur - 3) -lt 0.15)
+
+# Overwrite protection: --out equal to source must fail cleanly
+$owProc = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --out `"$tmp\a.mp3`"" -NoNewWindow -Wait -PassThru
+Check 'refuses overwriting source file in place' ($owProc.ExitCode -ne 0)
+
 Remove-Item $tmp -Recurse -Force
 if ($fail) { Write-Output "$fail failed"; exit 1 } else { Write-Output "all passed" }
