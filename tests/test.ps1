@@ -83,6 +83,7 @@ $r2 = ParseT '1:23.5'; Check 'parse mm:ss.cc 1:23.5' ($r2[0] -and [Math]::Abs($r
 $r3 = ParseT '1:02:03.25'; Check 'parse hh:mm:ss.cc' ($r3[0] -and [Math]::Abs($r3[1] - 3723.25) -lt 0.001)
 $r4 = ParseT '12.5s'; Check 'parse trailing s' ($r4[0] -and [Math]::Abs($r4[1] - 12.5) -lt 0.001)
 $r5 = ParseT 'bad'; Check 'reject invalid time' (-not $r5[0])
+$r6 = ParseT '1:02,5'; Check 'parse comma decimal 1:02,5' ($r6[0] -and [Math]::Abs($r6[1] - 62.5) -lt 0.001)
 
 # ---- 4. Real trims, volume, fades, waveform, modes ----
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Write-Output "SKIP trims (ffmpeg not on PATH)"; exit $fail }
@@ -118,6 +119,7 @@ $mk = @{
     'v.mp4'      = '-f lavfi -i testsrc=duration=10:size=640x360:rate=30 -f lavfi -i sine=duration=10 -af volume=0.5 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest'
     'v.mkv'      = '-f lavfi -i testsrc=duration=10:size=640x360:rate=30 -f lavfi -i sine=duration=10 -af volume=0.5 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest'
     'silent.mp4' = '-f lavfi -i testsrc=duration=6:size=320x240:rate=25 -c:v libx264 -pix_fmt yuv420p -an'
+    'a24.wav'    = '-f lavfi -i sine=frequency=440:duration=10 -af volume=0.5 -ac 2 -c:a pcm_s24le'
 }
 foreach ($k in $mk.Keys) {
     $p = Start-Process ffmpeg -ArgumentList ("-loglevel error -y " + $mk[$k] + " `"$tmp\$k`"") -NoNewWindow -Wait -PassThru
@@ -131,6 +133,10 @@ $wavPeaks = $wfExt.Invoke($null, @("$tmp\a.wav", [Threading.CancellationToken]::
 Check 'waveform native WAV extracts 240 bins' ($wavPeaks -ne $null -and $wavPeaks.Length -eq 240 -and $wavPeaks[100] -gt 0.5)
 $mp3Peaks = $wfExt.Invoke($null, @("$tmp\a.mp3", [Threading.CancellationToken]::None))
 Check 'waveform ffmpeg MP3 extracts 240 bins' ($mp3Peaks -ne $null -and $mp3Peaks.Length -eq 240 -and $mp3Peaks[100] -gt 0.5)
+# 24-bit stereo (blockAlign 6): a steady sine must give a flat waveform; misaligned reads give noise.
+$p24 = $wfType.GetMethod('ExtractWav', $sbf).Invoke($null, @("$tmp\a24.wav", [Threading.CancellationToken]::None))
+$minP = 1.0; foreach ($v in $p24[5..234]) { if ($v -lt $minP) { $minP = $v } }
+Check ("waveform 24-bit stereo WAV is flat (min {0:0.00})" -f $minP) ($p24 -ne $null -and $minP -gt 0.9)
 
 # Pure C# native WAV trim with volume + fade
 $trimmerType = $asm.GetType('EasyCutter.Trimmer')
@@ -139,8 +145,9 @@ $optObj.GetType().GetField('Volume').SetValue($optObj, 0.5)
 $optObj.GetType().GetField('Fade').SetValue($optObj, 0.6)
 $optObj.GetType().GetField('CustomOut').SetValue($optObj, "$tmp\native_wav.wav")
 $nativeOut = $trimmerType.GetMethod('TrimWavNative', $sbf).Invoke($null, @("$tmp\a.wav", 1.0, 4.0, $optObj, $null, [Threading.CancellationToken]::None)).GetAwaiter().GetResult()
-$origWavM = GetAudioMetrics "$tmp\a.wav"
+Check ('native WAV header is 44 bytes') ((Get-Item $nativeOut).Length -eq 44 + 3 * 44100 * 2)
 $natM = GetAudioMetrics $nativeOut
+$origWavM = GetAudioMetrics "$tmp\a.wav"
 Check ("native WAV trim+vol+fade -> {0:0.00}s" -f $natM.Dur) ([Math]::Abs($natM.Dur - 3) -lt 0.05 -and $natM.MidRms -lt $origWavM.Rms * 0.65 -and $natM.HeadRms -lt $natM.MidRms * 0.4)
 
 # Standard trims across formats
@@ -195,6 +202,32 @@ Check ("convert mp3 -> wav {0:0.00}s" -f $mFmt.Dur) ($vFmt -and $vFmt.EndsWith('
 # Overwrite protection: --out equal to source must fail cleanly
 $owProc = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --out `"$tmp\a.mp3`"" -NoNewWindow -Wait -PassThru
 Check 'refuses overwriting source file in place' ($owProc.ExitCode -ne 0)
+
+# Audio-only on a video with no audio must say so (not a generic ffmpeg message)
+$errFile = Join-Path $tmp 'err.txt'
+$naProc = Start-Process $exe -ArgumentList "--trim `"$tmp\silent.mp4`" 1 3 --audio-only" -NoNewWindow -Wait -PassThru -RedirectStandardError $errFile
+Check 'audio-only on silent video reports no audio track' ($naProc.ExitCode -ne 0 -and (Get-Content $errFile -Raw) -match 'no audio track')
+
+# ---- 5. Without ffmpeg (Windows engine + native WAV only) ----
+$savedPath = $env:PATH
+$env:PATH = (($env:PATH -split ';') | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'ffmpeg.exe')) }) -join ';'
+try {
+    $nf = (& $exe --trim "$tmp\a.mp3" 1 4 --out "$tmp\noff_plain.mp3" | Select-Object -Last 1)
+    $env:PATH = $savedPath; $mNf = if ($nf -and (Test-Path $nf)) { GetAudioMetrics $nf } else { @{ Dur = 0 } }; $env:PATH = (($savedPath -split ';') | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'ffmpeg.exe')) }) -join ';'
+    Check ("no-ffmpeg: Windows trims mp3 -> {0:0.00}s" -f $mNf.Dur) ([Math]::Abs($mNf.Dur - 3) -lt 0.15)
+
+    $nw = (& $exe --trim "$tmp\a.wav" 1 4 --vol 0.5 --fade 0.3 --out "$tmp\noff_fx.wav" | Select-Object -Last 1)
+    Check 'no-ffmpeg: native WAV vol+fade works' ($nw -and (Test-Path $nw) -and (Get-Item $nw).Length -eq 44 + 3 * 44100 * 2)
+
+    $fxErr = Join-Path $tmp 'fxerr.txt'
+    $fxP = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --vol 1.5" -NoNewWindow -Wait -PassThru -RedirectStandardError $fxErr
+    Check 'no-ffmpeg: mp3 volume gives clear ffmpeg-needed error' ($fxP.ExitCode -ne 0 -and (Get-Content $fxErr -Raw) -match 'need ffmpeg')
+
+    $ao = (& $exe --trim "$tmp\v.mp4" 1 4 --audio-only | Select-Object -Last 1)
+    $env:PATH = $savedPath; $mAo = if ($ao -and (Test-Path $ao)) { GetAudioMetrics $ao } else { @{ Dur = 0 } }
+    Check ("no-ffmpeg: audio-only -> $([IO.Path]::GetExtension($ao)) {0:0.00}s" -f $mAo.Dur) ($ao -and $ao.EndsWith('.m4a') -and [Math]::Abs($mAo.Dur - 3) -lt 0.15)
+}
+finally { $env:PATH = $savedPath }
 
 Remove-Item $tmp -Recurse -Force
 if ($fail) { Write-Output "$fail failed"; exit 1 } else { Write-Output "all passed" }
