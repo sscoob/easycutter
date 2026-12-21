@@ -1,4 +1,4 @@
-# EasyCutter tests. Run after build.ps1:  powershell -ExecutionPolicy Bypass -File tests\test.ps1
+﻿# EasyCutter tests. Run after build.ps1:  powershell -ExecutionPolicy Bypass -File tests\test.ps1
 # 1) Timeline, MiniSlider & timecode parser unit tests.
 # 2) Real trims, volume, fade, waveform, audio-only, mute-video, silent-video, format conversion & Save As tests (needs ffmpeg on PATH).
 $ErrorActionPreference = 'Stop'
@@ -6,6 +6,12 @@ $root = Split-Path $PSScriptRoot -Parent
 $exe = "$root\dist\EasyCutter.exe"
 $fail = 0
 function Check($name, $ok) { if ($ok) { Write-Output "PASS $name" } else { Write-Output "FAIL $name"; $script:fail++ } }
+
+# ---- 0. Source UTF-8 hygiene (no double-encoded mojibake) ----
+$srcRaw = [IO.File]::ReadAllText("$root\src\EasyCutter.cs", [Text.Encoding]::UTF8)
+$docRaw = [IO.File]::ReadAllText("$root\docs\index.html", [Text.Encoding]::UTF8)
+Check 'no UTF-8 mojibake in EasyCutter.cs' ($srcRaw -notmatch 'â€|â†|â–|Ã—|Â·')
+Check 'no UTF-8 mojibake in docs/index.html' ($docRaw -notmatch 'â€|â†|â–|Ã—|Â·')
 
 Add-Type -AssemblyName PresentationFramework
 $asm = [Reflection.Assembly]::LoadFile($exe)

@@ -26,17 +26,17 @@ using WP = global::Windows.Media.MediaProperties;
 
 [assembly: System.Reflection.AssemblyTitle("EasyCutter")]
 [assembly: System.Reflection.AssemblyProduct("EasyCutter")]
-[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
 
 namespace EasyCutter
 {
     static class App
     {
-        public const string Version = "1.1.1";
+        public const string Version = "1.2.0";
         public static readonly Color AccentColor = Color.FromRgb(0xFF, 0xCC, 0x00);
         public static readonly Brush Accent = Freeze(new SolidColorBrush(AccentColor));
-        public static readonly Brush AccentDim = Freeze(new SolidColorBrush(Color.FromArgb(0x38, 0xFF, 0xCC, 0x00)));
+        public static readonly Brush AccentDim = Freeze(new SolidColorBrush(Color.FromArgb(0x36, 0xFF, 0xCC, 0x00)));
         public static readonly Brush Bg = Freeze(new SolidColorBrush(Color.FromRgb(0x0B, 0x0B, 0x0B)));
         public static readonly Brush Surface = Freeze(new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x14)));
         public static readonly Brush Panel = Freeze(new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1C)));
@@ -93,13 +93,12 @@ namespace EasyCutter
                         t.IsBackground = true;
                         t.Start();
                     }
-                    // Writes are guarded: if the editor closed, the pipe is gone but the save should still finish.
                     string outp = Trimmer.Trim(src, start, end, opt, p => { try { Console.WriteLine("progress " + p.ToString(inv)); } catch { } }, cts.Token).GetAwaiter().GetResult();
                     try { Console.WriteLine(outp); } catch { }
                     return 0;
                 }
-                catch (OperationCanceledException) { Console.Error.WriteLine("Cancelled."); return 2; }
-                catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+                catch (OperationCanceledException) { try { Console.Error.WriteLine("Cancelled."); } catch { } return 2; }
+                catch (Exception e) { try { Console.Error.WriteLine(e.Message); } catch { } return 1; }
             }
             if (args.Length == 1 && args[0] == "--install") { Setup.Install(); return 0; }
             if (args.Length == 1 && args[0] == "--uninstall") { Setup.Uninstall(true); return 0; }
@@ -142,10 +141,10 @@ namespace EasyCutter
             var t = Text(label, 13.5, fg);
             t.FontWeight = FontWeights.SemiBold;
             t.HorizontalAlignment = HorizontalAlignment.Center;
-            var b = new Border { Background = bg, CornerRadius = new CornerRadius(8), Padding = new Thickness(14, 7, 14, 7), Child = t, Cursor = Cursors.Hand, ToolTip = tip };
+            var b = new Border { Background = bg, CornerRadius = new CornerRadius(8), Padding = new Thickness(15, 7, 15, 7), Child = t, Cursor = Cursors.Hand, ToolTip = tip, VerticalAlignment = VerticalAlignment.Center };
             b.MouseEnter += delegate { b.Opacity = 0.86; };
             b.MouseLeave += delegate { b.Opacity = 1; };
-            b.MouseLeftButtonDown += (s, e) => { e.Handled = true; };   // don't let clicks fall through to the stage
+            b.MouseLeftButtonDown += (s, e) => { e.Handled = true; };
             b.MouseLeftButtonUp += (s, e) => { e.Handled = true; click(); };
             return b;
         }
@@ -190,6 +189,14 @@ namespace EasyCutter
             var t = TimeSpan.FromSeconds(s);
             if (t.TotalHours >= 1) return string.Format("{0}:{1:00}:{2:00}.{3:00}", (int)t.TotalHours, t.Minutes, t.Seconds, t.Milliseconds / 10);
             return string.Format("{0}:{1:00}.{2:00}", t.Minutes, t.Seconds, t.Milliseconds / 10);
+        }
+
+        public static string FmtShort(double s)
+        {
+            s = Math.Max(0, s);
+            var t = TimeSpan.FromSeconds(s);
+            if (t.TotalHours >= 1) return string.Format("{0}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds);
+            return string.Format("{0}:{1:00}", t.Minutes, t.Seconds);
         }
 
         public static bool TryParseTime(string raw, out double sec)
@@ -359,12 +366,16 @@ namespace EasyCutter
     // ---------- Trimming ----------
     static class Trimmer
     {
+        static bool ffChecked;
+        static string ffCached;
+
+        public class NoAudioException : Exception { public NoAudioException() : base("This file has no audio track to extract.") { } }
+
         public static Task<string> Trim(string src, double start, double end, Action<double> progress)
         {
             return Trim(src, start, end, new TrimOptions(), progress, CancellationToken.None);
         }
 
-        // Returns the saved file path.
         public static async Task<string> Trim(string src, double start, double end, TrimOptions opt, Action<double> progress, CancellationToken ct)
         {
             if (opt == null) opt = new TrimOptions();
@@ -396,7 +407,6 @@ namespace EasyCutter
             bool needsEffects = hasVol || hasFade;
             bool simple = !needsEffects && !opt.AudioOnly && !opt.NoAudio && !hasFormat && !customDiffExt;
 
-            // Simple trim: Windows (same format) -> ffmpeg -> Windows (mp4/m4a)
             if (simple)
             {
                 try { return await Windows(src, start, end, opt, progress, false, ct); }
@@ -414,7 +424,6 @@ namespace EasyCutter
                 throw new Exception("Windows can't trim " + srcExt + " files. Put ffmpeg.exe next to EasyCutter.exe (or on PATH) and try again.");
             }
 
-            // Effects / AudioOnly / NoAudio / Format conversion
             string ffErr = null;
             if (ff != null)
             {
@@ -423,7 +432,6 @@ namespace EasyCutter
                 catch (NoAudioException) { throw; }
                 catch (Exception ex)
                 {
-                    // No-effect AudioOnly / NoAudio / convert can still fall back to Windows below.
                     if (needsEffects) throw;
                     ffErr = ex.Message;
                 }
@@ -437,7 +445,7 @@ namespace EasyCutter
                 catch (Exception) { }
             }
 
-            // Windows native fallback for AudioOnly (m4a/wav) or NoAudio (strip audio track) when no gain/fade needed
+            // Windows native fallback for AudioOnly (m4a/wav) or NoAudio when no gain/fade needed
             if (!needsEffects && (opt.AudioOnly || opt.NoAudio || wantExt == ".mp4" || wantExt == ".m4a" || wantExt == ".wav"))
             {
                 try { return await Windows(src, start, end, opt, progress, wantExt != srcExtLow, ct); }
@@ -450,8 +458,6 @@ namespace EasyCutter
                 throw new Exception("Volume adjustment and fades need ffmpeg.exe next to EasyCutter.exe (or on PATH).");
             throw new Exception("This export option needs ffmpeg.exe next to EasyCutter.exe (or on PATH).");
         }
-
-        public class NoAudioException : Exception { public NoAudioException() : base("This file has no audio track to extract.") { } }
 
         public static string OutPath(string src, string ext, string suffix)
         {
@@ -472,9 +478,7 @@ namespace EasyCutter
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                 return opt.CustomOut;
             }
-            string suffix = "trim";
-            if (opt.AudioOnly) suffix = "audio";
-            else if (opt.NoAudio) suffix = "muted";
+            string suffix = opt.AudioOnly ? "audio" : (opt.NoAudio ? "muted" : "trim");
             string finalExt = Path.GetExtension(src).Equals(ext, StringComparison.OrdinalIgnoreCase) ? Path.GetExtension(src) : ext;
             return OutPath(src, finalExt, suffix);
         }
@@ -521,7 +525,7 @@ namespace EasyCutter
                 ext = makeMp4 ? ".mp4" : ".m4a";
             }
 
-            if (!video) profile.Video = null;   // mp3 cover art etc.: keep it audio-only
+            if (!video) profile.Video = null;
             if (opt.NoAudio) profile.Audio = null;
 
             string outPath = ResolveOutPath(src, ext, opt);
@@ -540,10 +544,7 @@ namespace EasyCutter
                 if (progress != null) op.Progress = (a, p) => progress(p / 100.0);
                 var tcs = new TaskCompletionSource<bool>();
                 op.Completed = (o, st) => Done(tcs, st, o.ErrorCode, true);
-                using (ct.Register(() => { try { op.Cancel(); } catch { } }))
-                {
-                    await tcs.Task;
-                }
+                using (ct.Register(() => { try { op.Cancel(); } catch { } })) { await tcs.Task; }
                 ct.ThrowIfCancellationRequested();
                 if (!File.Exists(outPath) || new FileInfo(outPath).Length == 0) throw new Exception("Empty output.");
                 return outPath;
@@ -576,14 +577,16 @@ namespace EasyCutter
 
         public static string FindFfmpeg()
         {
+            if (ffChecked) return ffCached;
+            ffChecked = true;
             string here = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ffmpeg.exe");
-            if (File.Exists(here)) return here;
+            if (File.Exists(here)) { ffCached = here; return here; }
             foreach (string d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
             {
                 try
                 {
                     string p = Path.Combine(d.Trim().Trim('"'), "ffmpeg.exe");
-                    if (d.Trim().Length > 0 && File.Exists(p)) return p;
+                    if (d.Trim().Length > 0 && File.Exists(p)) { ffCached = p; return p; }
                 }
                 catch { }
             }
@@ -639,11 +642,9 @@ namespace EasyCutter
                 if (!keepVideo) sb.Append(" -vn");
                 if (!keepAudio) sb.Append(" -an");
 
-                // Video filters
                 if (keepVideo && fade > 0.005)
                     sb.AppendFormat(inv, " -vf \"fade=t=in:st=0:d={0:0.###},fade=t=out:st={1:0.###}:d={0:0.###}\"", fade, fadeOutStart);
 
-                // Audio filters
                 if (keepAudio)
                 {
                     var af = new List<string>();
@@ -654,10 +655,9 @@ namespace EasyCutter
                     if (af.Count > 0) sb.Append(" -af \"" + string.Join(",", af.ToArray()) + "\"");
                 }
 
-                // Sensible container/codec defaults for compatibility
                 if (ext == ".mp3") sb.Append(" -c:a libmp3lame -q:a 2");
                 else if (ext == ".m4a") sb.Append(" -c:a aac -b:a 192k -movflags +faststart");
-                else if (keepVideo && (ext == ".mp4" || ext == ".mov" || ext == ".m4v")) sb.Append(" -pix_fmt yuv420p -movflags +faststart");
+                else if (keepVideo && (ext == ".mp4" || ext == ".mov" || ext == ".m4v")) sb.Append(" -preset veryfast -pix_fmt yuv420p -movflags +faststart");
 
                 sb.AppendFormat(" -map_metadata 0 \"{0}\"", outPath);
 
@@ -691,7 +691,7 @@ namespace EasyCutter
             }, ct);
         }
 
-        // Pure C# 16-bit PCM WAV trimmer with exact volume & fade (works even without ffmpeg.exe).
+        // Pure C# 16-bit PCM WAV trimmer with exact volume & fade (works without ffmpeg.exe).
         public static Task<string> TrimWavNative(string src, double start, double end, TrimOptions opt, Action<double> progress, CancellationToken ct)
         {
             return Task.Run(() =>
@@ -714,16 +714,13 @@ namespace EasyCutter
                         long next = chunkStart + size + (size & 1);
                         if (id == "fmt " && size >= 16)
                         {
-                            audioFmt = br.ReadInt16();
-                            channels = br.ReadInt16();
-                            sampleRate = br.ReadInt32();
-                            br.ReadInt32();
-                            blockAlign = br.ReadInt16();
-                            bits = br.ReadInt16();
+                            audioFmt = br.ReadInt16(); channels = br.ReadInt16();
+                            sampleRate = br.ReadInt32(); br.ReadInt32();
+                            blockAlign = br.ReadInt16(); bits = br.ReadInt16();
                             if (audioFmt == -2 && size >= 40)
                             {
                                 br.ReadInt16(); br.ReadInt16(); br.ReadInt32();
-                                audioFmt = br.ReadInt16(); // SubFormat first 2 bytes (1 = PCM)
+                                audioFmt = br.ReadInt16();
                             }
                         }
                         else if (id == "data")
@@ -776,8 +773,7 @@ namespace EasyCutter
                             {
                                 ct.ThrowIfCancellationRequested();
                                 int take = (int)Math.Min(chunkFrames, outFrames - done);
-                                int bytesNeeded = take * blockAlign;
-                                int read = fs.Read(buf, 0, bytesNeeded);
+                                int read = fs.Read(buf, 0, take * blockAlign);
                                 if (read <= 0) break;
                                 int framesRead = read / blockAlign;
                                 for (int f = 0; f < framesRead; f++)
@@ -880,12 +876,11 @@ namespace EasyCutter
                 long totalFrames = dataLen / blockAlign;
                 if (totalFrames <= 0) return null;
 
-            // Clear unused variable and parse sample amplitude
                 float[] peaks = new float[Bins];
-                byte[] buf = new byte[blockAlign * Math.Max(256, 8192 / blockAlign)];   // whole frames only, or reads drift
+                byte[] buf = new byte[blockAlign * Math.Max(256, 8192 / blockAlign)];   // whole frames only
                 fs.Position = dataPos;
                 long frameIdx = 0;
-                int step = (int)Math.Max(1, totalFrames / 60000); // sample fast on huge WAVs
+                int step = (int)Math.Max(1, totalFrames / 60000);
                 while (frameIdx < totalFrames)
                 {
                     if (ct.IsCancellationRequested) return null;
@@ -917,9 +912,10 @@ namespace EasyCutter
 
         static float[] ExtractFfmpeg(string ff, string src, CancellationToken ct)
         {
-            var psi = new ProcessStartInfo(ff, "-v error -nostdin -i \"" + src + "\" -vn -ac 1 -ar 2000 -f s16le -");
+            // 1 kHz mono PCM + skip video/subtitles/data for fast low-memory peak extraction
+            var psi = new ProcessStartInfo(ff, "-v error -nostdin -i \"" + src + "\" -vn -sn -dn -ac 1 -ar 1000 -f s16le -");
             psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
-            var chunks = new List<float>(4096);
+            var chunks = new List<float>(2048);
             using (var p = Process.Start(psi))
             using (ct.Register(() => { try { if (!p.HasExited) p.Kill(); } catch { } }))
             {
@@ -927,7 +923,7 @@ namespace EasyCutter
                 byte[] buf = new byte[4096];
                 var stream = p.StandardOutput.BaseStream;
                 int n;
-                const int subBlock = 64; // 32 samples per chunk peak (~16ms)
+                const int subBlock = 32;
                 int carry = 0;
                 float curMax = 0;
                 while ((n = stream.Read(buf, 0, buf.Length)) > 0)
@@ -1035,25 +1031,19 @@ namespace EasyCutter
         }
     }
 
-    // ---------- Crisp monochrome vector speaker icon ----------
+    // ---------- Crisp monochrome vector speaker icon (frozen geometry, zero repaint allocs) ----------
     class SpeakerIcon : FrameworkElement
     {
         public int Level = 2; // 0 = muted, 1 = low, 2 = high
         public Brush IconBrush = Brushes.White;
+        Pen cachedPen;
 
-        public SpeakerIcon() { Width = 18; Height = 16; IsHitTestVisible = false; VerticalAlignment = VerticalAlignment.Center; }
+        static readonly StreamGeometry Cone = BuildCone();
+        static readonly StreamGeometry Arc1 = BuildArc(11.2, 5.3, 10.7, 3.6);
+        static readonly StreamGeometry Arc2 = BuildArc(13.6, 3.3, 12.7, 6.2);
 
-        public void Set(int level, Brush brush)
+        static StreamGeometry BuildCone()
         {
-            if (Level == level && IconBrush == brush) return;
-            Level = level; IconBrush = brush;
-            InvalidateVisual();
-        }
-
-        protected override void OnRender(DrawingContext dc)
-        {
-            var pen = new Pen(IconBrush, 1.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-            pen.Freeze();
             var geo = new StreamGeometry();
             using (var g = geo.Open())
             {
@@ -1065,38 +1055,54 @@ namespace EasyCutter
                 g.LineTo(new Point(1.5, 10.5), false, false);
             }
             geo.Freeze();
-            dc.DrawGeometry(IconBrush, null, geo);
+            return geo;
+        }
+
+        static StreamGeometry BuildArc(double x, double y1, double y2, double r)
+        {
+            var geo = new StreamGeometry();
+            using (var g = geo.Open())
+            {
+                g.BeginFigure(new Point(x, y1), false, false);
+                g.ArcTo(new Point(x, y2), new Size(r, r), 0, false, SweepDirection.Clockwise, true, false);
+            }
+            geo.Freeze();
+            return geo;
+        }
+
+        public SpeakerIcon() { Width = 18; Height = 16; IsHitTestVisible = false; VerticalAlignment = VerticalAlignment.Center; UpdatePen(); }
+
+        void UpdatePen()
+        {
+            cachedPen = new Pen(IconBrush, 1.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            cachedPen.Freeze();
+        }
+
+        public void Set(int level, Brush brush)
+        {
+            if (Level == level && IconBrush == brush) return;
+            Level = level;
+            if (IconBrush != brush) { IconBrush = brush; UpdatePen(); }
+            InvalidateVisual();
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            dc.DrawGeometry(IconBrush, null, Cone);
             if (Level == 0)
             {
-                dc.DrawLine(pen, new Point(11.5, 5.5), new Point(16, 10.5));
-                dc.DrawLine(pen, new Point(16, 5.5), new Point(11.5, 10.5));
+                dc.DrawLine(cachedPen, new Point(11.5, 5.5), new Point(16, 10.5));
+                dc.DrawLine(cachedPen, new Point(16, 5.5), new Point(11.5, 10.5));
             }
             else
             {
-                var arc1 = new StreamGeometry();
-                using (var g = arc1.Open())
-                {
-                    g.BeginFigure(new Point(11.2, 5.3), false, false);
-                    g.ArcTo(new Point(11.2, 10.7), new Size(3.6, 3.6), 0, false, SweepDirection.Clockwise, true, false);
-                }
-                arc1.Freeze();
-                dc.DrawGeometry(null, pen, arc1);
-                if (Level >= 2)
-                {
-                    var arc2 = new StreamGeometry();
-                    using (var g = arc2.Open())
-                    {
-                        g.BeginFigure(new Point(13.6, 3.3), false, false);
-                        g.ArcTo(new Point(13.6, 12.7), new Size(6.2, 6.2), 0, false, SweepDirection.Clockwise, true, false);
-                    }
-                    arc2.Freeze();
-                    dc.DrawGeometry(null, pen, arc2);
-                }
+                dc.DrawGeometry(null, cachedPen, Arc1);
+                if (Level >= 2) dc.DrawGeometry(null, cachedPen, Arc2);
             }
         }
     }
 
-    // ---------- Custom minimal slider (volume / clip gain) ----------
+    // ---------- Custom minimal slider (volume / export gain) ----------
     class MiniSlider : FrameworkElement
     {
         public double Min = 0, Max = 1, Value = 1, DefaultValue = 1;
@@ -1215,6 +1221,10 @@ namespace EasyCutter
         bool hovering;
         int hoverHit;
 
+        // Cached track clip geometry (rebuilt only on resize)
+        RectangleGeometry cachedClip;
+        double cachedW = -1, cachedH = -1;
+
         const double Pad = 12;
         const double RulerH = 20;
         const double ScrollH = 10;
@@ -1228,10 +1238,11 @@ namespace EasyCutter
         static readonly Pen PillPen = MakePen(App.Line, 1);
         static readonly Pen PillHotPen = MakePen(App.Accent, 1);
         static readonly Typeface Font = new Typeface(new FontFamily("Consolas, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+        static readonly Typeface RulerFont = new Typeface(new FontFamily("Consolas, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
         static Pen MakePen(Brush b, double t) { var p = new Pen(b, t); p.Freeze(); return p; }
 
-        public Timeline() { Height = 76; Cursor = Cursors.Hand; Focusable = false; }
+        public Timeline() { Height = 78; Cursor = Cursors.Hand; Focusable = false; }
 
         public double Zoom { get { return zoom; } }
         public double ViewSpan { get { return Math.Max(0.05, Duration / Math.Max(1.0, zoom)); } }
@@ -1287,18 +1298,24 @@ namespace EasyCutter
             double bot = top + th;
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
 
-            // Base track
             var trackRect = new Rect(Pad, top, Math.Max(0, w - 2 * Pad), th);
+            if (cachedClip == null || Math.Abs(cachedW - w) > 0.5 || Math.Abs(cachedH - h) > 0.5)
+            {
+                cachedClip = new RectangleGeometry(trackRect, 6, 6);
+                cachedClip.Freeze();
+                cachedW = w; cachedH = h;
+            }
             dc.DrawRoundedRectangle(App.Panel, null, trackRect, 6, 6);
 
-            // Ruler ticks
+            // Ruler ticks + edge time labels when not hovering/dragging
             DrawTicks(dc, top);
+            bool showPill = hovering || drag == 1 || drag == 2 || drag == 3 || drag == 4;
+            if (!showPill && Duration > 0.1) DrawEdgeTimes(dc, w);
 
             // Clipped track contents: waveform + selection + dim outside
-            dc.PushClip(new RectangleGeometry(trackRect, 6, 6));
+            dc.PushClip(cachedClip);
             double xs = X(Start), xe = X(End);
 
-            // Waveform bars
             if (Peaks != null && Peaks.Length > 0 && Duration > 0)
             {
                 double midY = top + th / 2.0;
@@ -1318,7 +1335,6 @@ namespace EasyCutter
                 }
             }
 
-            // Dim excluded zones + tint selection
             if (xs > Pad) dc.DrawRectangle(App.DimOverlay, null, new Rect(Pad, top, Math.Max(0, Math.Min(w - Pad, xs) - Pad), th));
             if (xe < w - Pad) dc.DrawRectangle(App.DimOverlay, null, new Rect(Math.Max(Pad, xe), top, Math.Max(0, (w - Pad) - Math.Max(Pad, xe)), th));
             double sx1 = App.Clamp(xs, Pad, w - Pad), sx2 = App.Clamp(xe, Pad, w - Pad);
@@ -1330,7 +1346,7 @@ namespace EasyCutter
             }
             dc.Pop();
 
-            // Start & End handles (drawn if within visible bounds)
+            // Comfortable 14px handles
             DrawHandle(dc, xs, top - 3, th + 6, hoverHit == 1 || drag == 1);
             DrawHandle(dc, xe, top - 3, th + 6, hoverHit == 2 || drag == 2);
 
@@ -1347,7 +1363,7 @@ namespace EasyCutter
             if (xp >= Pad - 2 && xp <= w - Pad + 2)
             {
                 dc.DrawRectangle(Brushes.White, null, new Rect(xp - 1, top - 1, 2, th + 2));
-                dc.DrawEllipse(Brushes.White, null, new Point(xp, top - 1), 3.2, 3.2);
+                dc.DrawEllipse(Brushes.White, null, new Point(xp, top - 1), 3.4, 3.4);
             }
 
             // Mini scrollbar when zoomed in
@@ -1361,27 +1377,36 @@ namespace EasyCutter
             }
 
             // Hover / drag time pill in top ruler area
-            if (hovering || drag == 1 || drag == 2 || drag == 3 || drag == 4)
+            if (showPill)
             {
                 string label;
                 double px;
                 bool accent = drag == 1 || drag == 2 || drag == 4;
                 if (drag == 1) { label = "In " + App.Fmt(Start) + "  (" + (End - Start).ToString("0.00", CultureInfo.InvariantCulture) + "s)"; px = xs; }
                 else if (drag == 2) { label = "Out " + App.Fmt(End) + "  (" + (End - Start).ToString("0.00", CultureInfo.InvariantCulture) + "s)"; px = xe; }
-                else if (drag == 4) { label = App.Fmt(Start) + " â†’ " + App.Fmt(End); px = (xs + xe) / 2; }
+                else if (drag == 4) { label = App.Fmt(Start) + " → " + App.Fmt(End); px = (xs + xe) / 2; }
                 else if (drag == 3) { label = App.Fmt(Pos); px = xp; }
                 else { label = App.Fmt(T(hoverX)); px = hoverX; }
                 DrawPill(dc, label, px, accent);
             }
         }
 
+        void DrawEdgeTimes(DrawingContext dc, double w)
+        {
+            double ppd = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            var leftT = new FormattedText(App.FmtShort(ViewStart), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, RulerFont, 10, App.Subtle, ppd);
+            var rightT = new FormattedText(App.FmtShort(ViewEnd), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, RulerFont, 10, App.Subtle, ppd);
+            dc.DrawText(leftT, new Point(Pad, 2));
+            dc.DrawText(rightT, new Point(Math.Max(Pad, w - Pad - rightT.Width), 2));
+        }
+
         void DrawHandle(DrawingContext dc, double cx, double y, double h, bool hot)
         {
-            if (cx < Pad - 10 || cx > ActualWidth - Pad + 10) return;
-            dc.DrawRoundedRectangle(hot ? HandleHot : App.Accent, null, new Rect(cx - 6, y, 12, h), 4, 4);
+            if (cx < Pad - 12 || cx > ActualWidth - Pad + 12) return;
+            dc.DrawRoundedRectangle(hot ? HandleHot : App.Accent, null, new Rect(cx - 7, y, 14, h), 4.5, 4.5);
             double gy = y + h / 2 - 7;
-            dc.DrawRectangle(Grip, null, new Rect(cx - 2, gy, 1.4, 14));
-            dc.DrawRectangle(Grip, null, new Rect(cx + 0.8, gy, 1.4, 14));
+            dc.DrawRectangle(Grip, null, new Rect(cx - 2.2, gy, 1.5, 14));
+            dc.DrawRectangle(Grip, null, new Rect(cx + 0.8, gy, 1.5, 14));
         }
 
         void DrawTicks(DrawingContext dc, double trackTop)
@@ -1397,7 +1422,7 @@ namespace EasyCutter
             for (double t = t0; t <= ViewEnd + 0.0001; t += step)
             {
                 double x = X(t);
-                if (x < Pad || x > ActualWidth - Pad) continue;
+                if (x < Pad + 28 || x > ActualWidth - Pad - 28) continue;
                 dc.DrawLine(TickPen, new Point(x, trackTop - 5), new Point(x, trackTop - 1));
             }
         }
@@ -1418,7 +1443,7 @@ namespace EasyCutter
             if (zoom > 1.01 && y > bot) return 5;
             double xs = X(Start), xe = X(End);
             double ds = Math.Abs(x - xs), de = Math.Abs(x - xe);
-            if (Math.Min(ds, de) <= 12)
+            if (Math.Min(ds, de) <= 13)
             {
                 if (ds < de) return 1;
                 if (de < ds) return 2;
@@ -1456,9 +1481,24 @@ namespace EasyCutter
 
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
-            CaptureMouse();
             var pt = e.GetPosition(this);
             bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+            // Double-click a handle to snap it right to the current playhead.
+            if (e.ClickCount == 2)
+            {
+                int h = Hit(pt.X, pt.Y, alt);
+                if (h == 1 || h == 2)
+                {
+                    if (DragStarted != null) DragStarted();
+                    if (h == 1) Start = App.Clamp(Pos, 0, Math.Max(0, End - 0.05));
+                    else End = App.Clamp(Pos, Math.Min(Duration, Start + 0.05), Duration);
+                    if (Changed != null) Changed();
+                    InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+            }
+            CaptureMouse();
             Press(pt.X, pt.Y, alt);
             e.Handled = true;
         }
@@ -1481,7 +1521,6 @@ namespace EasyCutter
 
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { Release(); ReleaseMouseCapture(); }
 
-        // Alt-Tab or a dialog mid-drag steals capture: end the drag instead of leaving it stuck.
         protected override void OnLostMouseCapture(MouseEventArgs e) { base.OnLostMouseCapture(e); if (drag != 0) Release(); }
 
         protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -1554,21 +1593,21 @@ namespace EasyCutter
         readonly MediaPlayer me = new MediaPlayer();   // MediaElement never opens audio-only files
         readonly Border video = new Border { Visibility = Visibility.Hidden };
         readonly Timeline tl = new Timeline();
-        readonly TextBlock stageName, stageSub, infoBadge, playIcon, startLbl, endLbl, durLbl, sizeLbl, volLbl, clipVolLbl, hudText, statusMain;
-        readonly Border loopPill, speedPill, muteBtn, clipMuteBtn, fadePill, outPill, resetPill, saveAsPill, saveBtn, zoomPill, infoPill, hudBadge, dropOverlay, helpOverlay;
+        readonly TextBlock stageName, stageSub, infoBadge, playIcon, startLbl, endLbl, durLbl, sizeLbl, clipVolLbl, hudText, statusMain;
+        readonly Border optionsPill, optionsDrawer, loopPill, speedPill, muteBtn, clipMuteBtn, fadePill, outPill, resetPill, saveAsPill, saveBtn, zoomPill, infoPill, hudBadge, dropOverlay, helpOverlay, progTrack, progFill;
         readonly SpeakerIcon prevVolIcon = new SpeakerIcon(), clipVolIcon = new SpeakerIcon();
-        readonly StackPanel statusActions;
+        readonly StackPanel statusActions, topRight;
         readonly MiniSlider prevVolSlider, clipVolSlider;
         readonly Grid stage = new Grid();
         readonly TextBox inlineBox;
         readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         readonly DispatcherTimer hudTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(950) };
 
-        bool playing, busy, broken, canPreview, muted, loop, hasVideo, editingTime, ffmpegPresent;
+        bool playing, busy, broken, canPreview, muted, loop, hasVideo, editingTime, ffmpegPresent, optionsOpen;
         FrameworkElement stageAudio;
-        double previewVol = 0.85, clipVol = 1.0, fadeSec = 0.0;
-        int speedIdx = 2; // 1.0x
-        int outputMode = 0; // Video: 0=Same, 1=Audio only, 2=Mute video; Audio: 0=Same, 1=MP3, 2=WAV
+        double previewVol = 0.85, clipVol = 1.0, fadeSec = 0.0, lastTickPos = -1;
+        int speedIdx = 2;   // 1.0x
+        int outputMode = 0; // Video: 0=Original, 1=Audio only, 2=Mute video; Audio: 0=Original, 1..N=targets
         int editTarget = 0; // 1=Start, 2=End, 3=Duration
         long fileBytes;
         string lastSaved;
@@ -1576,6 +1615,7 @@ namespace EasyCutter
         bool workerCanceled;
         CancellationTokenSource waveCts;
 
+        const double DrawerExtraHeight = 52;
         static readonly double[] Speeds = { 0.5, 0.75, 1.0, 1.5, 2.0 };
         static readonly double[] Fades = { 0.0, 0.5, 1.0, 2.0 };
         readonly List<EditState> undo = new List<EditState>();
@@ -1588,21 +1628,21 @@ namespace EasyCutter
             muted = Prefs.Muted;
             loop = Prefs.Loop;
 
-            Width = 820; Height = 340; MinWidth = 720; MinHeight = 305;
+            Width = 780; Height = 295; MinWidth = 680; MinHeight = 260;
             Background = App.Bg; FontFamily = new FontFamily("Segoe UI");
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             AllowDrop = true;
             App.DarkTitle(this);
 
             var outer = new Grid();
-            var root = new Grid { Margin = new Thickness(16, 14, 16, 14) };
+            var root = new Grid { Margin = new Thickness(16, 14, 16, 12) };
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // 0: stage
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });                       // 1: timeline
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });                       // 2: playback bar
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });                       // 3: output & save bar
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });                       // 4: status bar
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });                       // 2: clean main bar
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });                       // 3: collapsible options drawer
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });                       // 4: progress + status bar
 
-            // ---- Stage (video or audio info, badges, HUD) ----
+            // ---- Stage (video or clean audio card, subtle hover controls, HUD) ----
             var audioCenter = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(24, 0, 24, 0) };
             stageName = App.Text("", 18, Brushes.White);
             stageName.HorizontalAlignment = HorizontalAlignment.Center; stageName.FontWeight = FontWeights.SemiBold;
@@ -1621,28 +1661,26 @@ namespace EasyCutter
                 else Toggle();
             };
 
-            // Top-left file badge (shown on video files)
             infoBadge = App.Text("", 11.5, App.Muted);
             infoPill = new Border { Background = App.BadgeBg, CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(10), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Child = infoBadge, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
             stage.Children.Add(infoPill);
 
-            // Top-right quick buttons (Open, Help)
-            var topRight = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10) };
+            topRight = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10), Opacity = 0.55 };
             var openMini = App.Pill("Open", OpenAnotherFile, null, "Open another file (Ctrl+O)");
-            openMini.Background = App.BadgeBg; openMini.Padding = new Thickness(8, 3, 8, 3);
+            openMini.Background = App.BadgeBg; openMini.Padding = new Thickness(9, 3, 9, 3);
             var helpMini = App.Pill("?", ToggleHelp, null, "Keyboard shortcuts (F1)");
             helpMini.Background = App.BadgeBg; helpMini.Padding = new Thickness(8, 3, 8, 3); helpMini.Margin = new Thickness(6, 0, 0, 0);
             topRight.Children.Add(openMini);
             topRight.Children.Add(helpMini);
             stage.Children.Add(topRight);
+            stage.MouseEnter += delegate { topRight.Opacity = 1.0; };
+            stage.MouseLeave += delegate { topRight.Opacity = 0.55; };
 
-            // Center-bottom HUD toast
             hudText = App.Text("", 13, Brushes.White); hudText.FontWeight = FontWeights.SemiBold;
-            hudBadge = new Border { Background = App.BadgeBg, BorderBrush = App.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 12), Child = hudText, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            hudBadge = new Border { Background = App.BadgeBg, BorderBrush = App.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 10), Child = hudText, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
             stage.Children.Add(hudBadge);
 
-            // Bottom-right zoom reset pill on stage (no overlap with timeline hover pill)
-            zoomPill = App.Pill("1Ã—", () => { tl.ResetZoom(); ShowHud("Zoom 1Ã—"); }, null, "Reset timeline zoom (Ctrl+0)");
+            zoomPill = App.Pill("1×", () => { tl.ResetZoom(); ShowHud("Zoom 1×"); }, null, "Reset timeline zoom (Ctrl+0)");
             zoomPill.Background = App.BadgeBg;
             zoomPill.HorizontalAlignment = HorizontalAlignment.Right;
             zoomPill.VerticalAlignment = VerticalAlignment.Bottom;
@@ -1659,30 +1697,21 @@ namespace EasyCutter
             Grid.SetRow(tl, 1);
             root.Children.Add(tl);
 
-            // ---- Playback & Timecode row ----
-            var playBar = new Grid { Margin = new Thickness(0, 4, 0, 8) };
-            playBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            playBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            playBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            // ---- Main Control Bar (clean, calm: Play · Timecodes · Listening Vol · Options · Save trim) ----
+            var mainBar = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            mainBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            mainBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            mainBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var leftCtrl = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var playBtn = App.Button("â–¶", App.Panel, Brushes.White, Toggle, "Play / Pause (Space)");
-            playIcon = (TextBlock)playBtn.Child; playBtn.Width = 44; playBtn.Padding = new Thickness(0, 6, 0, 6);
-            loopPill = App.Pill("â†»", ToggleLoop, null, "Loop selection (L)");
-            loopPill.Margin = new Thickness(6, 0, 0, 0); loopPill.Padding = new Thickness(9, 6, 9, 6);
-            speedPill = App.Pill("1Ã—", CycleSpeed, () => SetSpeed(2, true), "Playback speed (right-click for 1Ã—)");
-            speedPill.Margin = new Thickness(6, 0, 0, 0); speedPill.Padding = new Thickness(9, 6, 9, 6);
-            leftCtrl.Children.Add(playBtn);
-            leftCtrl.Children.Add(loopPill);
-            leftCtrl.Children.Add(speedPill);
-            playBar.Children.Add(leftCtrl);
+            var playBtn = App.Button("▶", App.Panel, Brushes.White, Toggle, "Play / Pause (Space)");
+            playIcon = (TextBlock)playBtn.Child; playBtn.Width = 46; playBtn.Padding = new Thickness(0, 7, 0, 7);
+            mainBar.Children.Add(playBtn);
 
-            // Clickable timestamps
-            var timePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 10, 0) };
-            startLbl = MakeTimeLabel("Start time â€” click to type exact timestamp", () => BeginInlineEdit(1));
-            var arrowLbl = App.Text(" â†’ ", 13.5, App.Muted); arrowLbl.FontFamily = new FontFamily("Consolas, Segoe UI");
-            endLbl = MakeTimeLabel("End time â€” click to type exact timestamp", () => BeginInlineEdit(2));
-            durLbl = MakeTimeLabel("Selection length â€” click to type exact duration", () => BeginInlineEdit(3));
+            var timePanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 10, 0) };
+            startLbl = MakeTimeLabel("Start time — click to type exact timestamp", () => BeginInlineEdit(1));
+            var arrowLbl = App.Text(" → ", 13.5, App.Muted); arrowLbl.FontFamily = new FontFamily("Consolas, Segoe UI");
+            endLbl = MakeTimeLabel("End time — click to type exact timestamp", () => BeginInlineEdit(2));
+            durLbl = MakeTimeLabel("Selection length — click to type exact duration", () => BeginInlineEdit(3));
             durLbl.Foreground = App.Accent; durLbl.Margin = new Thickness(10, 0, 0, 0);
             sizeLbl = App.Text("", 12, App.Muted); sizeLbl.Margin = new Thickness(8, 0, 0, 0);
             inlineBox = new TextBox
@@ -1707,12 +1736,11 @@ namespace EasyCutter
             timePanel.Children.Add(sizeLbl);
             timePanel.Children.Add(inlineBox);
             Grid.SetColumn(timePanel, 1);
-            playBar.Children.Add(timePanel);
+            mainBar.Children.Add(timePanel);
 
-            // Preview volume (right side of playback bar)
-            var volPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            muteBtn = MakeIconButton(prevVolIcon, ToggleMute, "Preview volume â€” click to mute (M)");
-            prevVolSlider = new MiniSlider(76) { Min = 0, Max = 1, Value = previewVol, DefaultValue = 0.85, FillBrush = Brushes.White, ToolTip = "Preview listening volume (â†‘/â†“ or scroll)" };
+            var rightCtrl = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            muteBtn = MakeIconButton(prevVolIcon, ToggleMute, "Listening volume — click to mute (M)");
+            prevVolSlider = new MiniSlider(72) { Min = 0, Max = 1, Value = previewVol, DefaultValue = 0.85, FillBrush = Brushes.White, ToolTip = "Listening volume (↑/↓ or scroll)" };
             prevVolSlider.ValueChanged += v =>
             {
                 previewVol = v;
@@ -1720,90 +1748,108 @@ namespace EasyCutter
                 ApplyAudioVolume();
                 Prefs.PreviewVolume = previewVol;
                 Prefs.Muted = muted;
-                ShowHud(muted ? "Muted" : "Preview " + ((int)Math.Round(previewVol * 100)) + "%");
+                ShowHud(muted ? "Muted" : "Volume " + ((int)Math.Round(previewVol * 100)) + "%");
             };
-            volLbl = App.Text("85%", 11.5, App.Muted); volLbl.Width = 34; volLbl.TextAlignment = TextAlignment.Right; volLbl.FontFamily = new FontFamily("Consolas, Segoe UI");
-            volPanel.Children.Add(muteBtn);
-            volPanel.Children.Add(prevVolSlider);
-            volPanel.Children.Add(volLbl);
-            Grid.SetColumn(volPanel, 2);
-            playBar.Children.Add(volPanel);
+            optionsPill = App.Pill("Options ▾", ToggleOptions, null, "Export volume, fade, format, loop, speed & Save as (E)");
+            optionsPill.Margin = new Thickness(10, 0, 8, 0);
+            optionsPill.Padding = new Thickness(10, 6, 10, 6);
+            saveBtn = App.Button("Save trim", App.Accent, Brushes.Black, OnSaveClick, "Save trimmed file (Enter or Ctrl+S)");
+            rightCtrl.Children.Add(muteBtn);
+            rightCtrl.Children.Add(prevVolSlider);
+            rightCtrl.Children.Add(optionsPill);
+            rightCtrl.Children.Add(saveBtn);
+            Grid.SetColumn(rightCtrl, 2);
+            mainBar.Children.Add(rightCtrl);
 
-            Grid.SetRow(playBar, 2);
-            root.Children.Add(playBar);
+            Grid.SetRow(mainBar, 2);
+            root.Children.Add(mainBar);
 
-            // ---- Output & Save row (Clip Volume, Fade, Format, Reset, Save As, Save) ----
-            var outBorder = new Border { Background = App.Surface, BorderBrush = App.Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 7, 10, 7) };
-            var outBar = new Grid();
-            outBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            outBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            // ---- Collapsible Options Drawer (Export vol, Fade, Output, Loop, Speed, Save as, Reset) ----
+            optionsDrawer = new Border
+            {
+                Background = App.Surface, BorderBrush = App.Line, BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed
+            };
+            var drawerGrid = new Grid();
+            drawerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            drawerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var outLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var cvTitle = App.Text("Clip vol", 12, App.Muted); cvTitle.Margin = new Thickness(2, 0, 4, 0);
+            var optLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var cvTitle = App.Text("Export vol", 12, App.Muted); cvTitle.Margin = new Thickness(2, 0, 4, 0);
             clipMuteBtn = MakeIconButton(clipVolIcon, ToggleClipMute, "Mute / restore exported clip volume");
-            clipVolSlider = new MiniSlider(82)
+            clipVolSlider = new MiniSlider(80)
             {
                 Min = 0, Max = 2, Value = 1.0, DefaultValue = 1.0, SnapValue = 1.0, SnapThreshold = 0.08, WheelStep = 0.05,
                 FillBrush = Brushes.White,
-                ToolTip = "Exported clip volume (0% Mute to 200% Boost Â· double-click to reset to 100%)"
+                ToolTip = "Exported clip volume (0% Mute to 200% Boost · double-click to reset to 100%)"
             };
             clipVolSlider.DragStarted += PushUndo;
             clipVolSlider.ValueChanged += v =>
             {
-                clipVol = Math.Round(v * 20) / 20.0; // crisp 5% steps
+                clipVol = Math.Round(v * 20) / 20.0;
                 UpdateClipVolUi();
                 ApplyAudioVolume();
-                ShowHud((clipVol <= 0.005 ? "Clip volume: Muted" : "Clip volume: " + ((int)Math.Round(clipVol * 100)) + "%") + EffectsWarning());
+                ShowHud((clipVol <= 0.005 ? "Export vol: Muted" : "Export vol: " + ((int)Math.Round(clipVol * 100)) + "%") + EffectsWarning());
             };
             clipVolLbl = App.Text("100%", 11.5, App.Muted); clipVolLbl.Width = 38; clipVolLbl.FontFamily = new FontFamily("Consolas, Segoe UI");
 
-            fadePill = App.Pill("Fade: Off", CycleFade, () => { PushUndo(); fadeSec = 0; UpdateOutputPills(); ShowHud("Fade: Off"); }, "Fade in & out on export (right-click to turn off)");
+            fadePill = App.Pill("Fade: Off", CycleFade, () => { PushUndo(); fadeSec = 0; UpdateOutputPills(); ShowHud("Fade: Off"); }, "Fade in & out on export (F · right-click off)");
             fadePill.Margin = new Thickness(8, 0, 0, 0);
 
-            outPill = App.Pill("Same", CycleOutputMode, () => { PushUndo(); outputMode = 0; UpdateOutputPills(); ShowHud("Output: Same"); }, "Export mode / format (right-click to reset)");
+            outPill = App.Pill("Original", CycleOutputMode, () => { PushUndo(); outputMode = 0; UpdateOutputPills(); ApplyAudioVolume(); ShowHud("Output: Original"); }, "Export mode / format (right-click to reset)");
             outPill.Margin = new Thickness(6, 0, 0, 0);
 
-            resetPill = App.Pill("Reset", ResetEdits, null, "Reset trim handles & output options (R)");
+            optLeft.Children.Add(cvTitle);
+            optLeft.Children.Add(clipMuteBtn);
+            optLeft.Children.Add(clipVolSlider);
+            optLeft.Children.Add(clipVolLbl);
+            optLeft.Children.Add(fadePill);
+            optLeft.Children.Add(outPill);
+            drawerGrid.Children.Add(optLeft);
+
+            var optRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            loopPill = App.Pill("↻ Loop", ToggleLoop, null, "Loop selection (L)");
+            speedPill = App.Pill("1×", CycleSpeed, () => SetSpeed(2, true), "Playback speed (right-click for 1×)");
+            speedPill.Margin = new Thickness(6, 0, 0, 0);
+            saveAsPill = App.Pill("Save as…", SaveAs, null, "Choose output folder & filename (Ctrl+Shift+S)");
+            saveAsPill.Margin = new Thickness(6, 0, 0, 0);
+            resetPill = App.Pill("Reset", ResetEdits, null, "Reset trim & options (R)");
             resetPill.Margin = new Thickness(6, 0, 0, 0);
             resetPill.Visibility = Visibility.Collapsed;
 
-            outLeft.Children.Add(cvTitle);
-            outLeft.Children.Add(clipMuteBtn);
-            outLeft.Children.Add(clipVolSlider);
-            outLeft.Children.Add(clipVolLbl);
-            outLeft.Children.Add(fadePill);
-            outLeft.Children.Add(outPill);
-            outLeft.Children.Add(resetPill);
-            outBar.Children.Add(outLeft);
+            optRight.Children.Add(loopPill);
+            optRight.Children.Add(speedPill);
+            optRight.Children.Add(saveAsPill);
+            optRight.Children.Add(resetPill);
+            Grid.SetColumn(optRight, 1);
+            drawerGrid.Children.Add(optRight);
 
-            var outRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            saveAsPill = App.Pill("Save asâ€¦", SaveAs, null, "Choose output folder and filename (Ctrl+Shift+S)");
-            saveAsPill.Margin = new Thickness(8, 0, 8, 0);
-            saveBtn = App.Button("Save trim", App.Accent, Brushes.Black, OnSaveClick, "Save trimmed file (Enter or Ctrl+S)");
-            outRight.Children.Add(saveAsPill);
-            outRight.Children.Add(saveBtn);
-            Grid.SetColumn(outRight, 1);
-            outBar.Children.Add(outRight);
+            optionsDrawer.Child = drawerGrid;
+            Grid.SetRow(optionsDrawer, 3);
+            root.Children.Add(optionsDrawer);
 
-            outBorder.Child = outBar;
-            Grid.SetRow(outBorder, 3);
-            root.Children.Add(outBorder);
+            // ---- Progress bar + Status bar ----
+            var footer = new StackPanel { Margin = new Thickness(2, 9, 2, 0) };
+            progFill = new Border { Background = App.Accent, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+            progTrack = new Border { Height = 3, Background = App.Panel, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, 0, 6), Child = progFill, Visibility = Visibility.Collapsed };
+            footer.Children.Add(progTrack);
 
-            // ---- Status bar + clickable post-save action links ----
-            var statusRow = new DockPanel { Margin = new Thickness(2, 9, 2, 0) };
+            var statusRow = new DockPanel();
             statusActions = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
             DockPanel.SetDock(statusActions, Dock.Right);
-            statusActions.Children.Add(MakeActionLink("Show in folder", ShowInFolder));
-            statusActions.Children.Add(App.Text("  Â·  ", 12, App.Subtle));
             statusActions.Children.Add(MakeActionLink("Copy file", CopySavedFile));
-            statusActions.Children.Add(App.Text("  Â·  ", 12, App.Subtle));
+            statusActions.Children.Add(App.Text("  ·  ", 12, App.Subtle));
+            statusActions.Children.Add(MakeActionLink("Show in folder", ShowInFolder));
+            statusActions.Children.Add(App.Text("  ·  ", 12, App.Subtle));
             statusActions.Children.Add(MakeActionLink("Open trim", OpenSavedFile));
             statusRow.Children.Add(statusActions);
 
             statusMain = App.Text("", 12, App.Muted);
             statusRow.Children.Add(statusMain);
-            Grid.SetRow(statusRow, 4);
-            root.Children.Add(statusRow);
+            footer.Children.Add(statusRow);
+            Grid.SetRow(footer, 4);
+            root.Children.Add(footer);
 
             // ---- Drag & drop overlay ----
             var dropText = App.Text("Drop audio or video file to open", 18, App.Accent);
@@ -1832,19 +1878,8 @@ namespace EasyCutter
             Closed += OnWindowClosed;
             PreviewKeyDown += OnKey;
 
-            DragEnter += (s, e) =>
-            {
-                if (e.Data.GetDataPresent(DataFormats.FileDrop)) { e.Effects = DragDropEffects.Copy; dropOverlay.Visibility = Visibility.Visible; }
-                else e.Effects = DragDropEffects.None;
-                e.Handled = true;
-            };
-            DragOver += (s, e) =>
-            {
-                // DragLeave also fires when crossing child elements; keep the overlay up while still over the window.
-                if (e.Data.GetDataPresent(DataFormats.FileDrop)) { e.Effects = DragDropEffects.Copy; dropOverlay.Visibility = Visibility.Visible; }
-                else e.Effects = DragDropEffects.None;
-                e.Handled = true;
-            };
+            DragEnter += OnDragOver;
+            DragOver += OnDragOver;
             DragLeave += delegate { dropOverlay.Visibility = Visibility.Collapsed; };
             Drop += (s, e) =>
             {
@@ -1859,11 +1894,19 @@ namespace EasyCutter
             UpdateOutputPills();
         }
 
+        void OnDragOver(object s, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop)) { e.Effects = DragDropEffects.Copy; dropOverlay.Visibility = Visibility.Visible; }
+            else e.Effects = DragDropEffects.None;
+            e.Handled = true;
+        }
+
         Border MakeIconButton(FrameworkElement icon, Action onClick, string tip)
         {
             var b = new Border { Background = Brushes.Transparent, CornerRadius = new CornerRadius(6), Padding = new Thickness(5, 4, 5, 4), Child = icon, Cursor = Cursors.Hand, ToolTip = tip, VerticalAlignment = VerticalAlignment.Center };
             b.MouseEnter += delegate { b.Background = App.PanelHover; };
             b.MouseLeave += delegate { b.Background = Brushes.Transparent; };
+            b.MouseLeftButtonDown += (s, e) => { e.Handled = true; };
             b.MouseLeftButtonUp += (s, e) => { e.Handled = true; onClick(); };
             return b;
         }
@@ -1875,6 +1918,7 @@ namespace EasyCutter
             t.Cursor = Cursors.Hand; t.ToolTip = tip;
             t.MouseEnter += delegate { t.TextDecorations = TextDecorations.Underline; };
             t.MouseLeave += delegate { t.TextDecorations = null; };
+            t.MouseLeftButtonDown += (s, e) => { e.Handled = true; };
             t.MouseLeftButtonUp += (s, e) => { e.Handled = true; onClick(); };
             return t;
         }
@@ -1885,6 +1929,7 @@ namespace EasyCutter
             t.Cursor = Cursors.Hand; t.FontWeight = FontWeights.SemiBold;
             t.MouseEnter += delegate { t.TextDecorations = TextDecorations.Underline; };
             t.MouseLeave += delegate { t.TextDecorations = null; };
+            t.MouseLeftButtonDown += (s, e) => { e.Handled = true; };
             t.MouseLeftButtonUp += (s, e) => { e.Handled = true; onClick(); };
             return t;
         }
@@ -1898,22 +1943,22 @@ namespace EasyCutter
 
             string[,] rows = {
                 { "Space", "Play / pause selection" },
-                { "I / O   (or [ / ])", "Set start / end at playhead" },
-                { "â† / â†’", "Nudge 0.1s (Shift = 1s Â· Ctrl = 1 frame)" },
-                { "â†‘ / â†“   Â·   M", "Preview volume Â· Mute" },
-                { "L", "Toggle loop selection" },
-                { "P   Â·   Shift+P", "Preview from start Â· Preview last 2s" },
+                { "I / O  (or [ / ])", "Set start / end at playhead" },
+                { "← / →   ·   , / .", "Nudge 0.1s (Shift 1s) · 1 frame step" },
+                { "↑ / ↓   ·   M", "Listening volume · Mute" },
+                { "E   ·   F   ·   L", "Options drawer · Fade · Loop" },
+                { "P   ·   Shift+P", "Preview from start · Preview last 2s" },
                 { "Home / End", "Jump to start / end handle" },
-                { "Wheel on timeline", "Zoom in / out (Ctrl+0 resets)" },
+                { "Wheel / Double-click", "Zoom timeline · Snap handle to playhead" },
                 { "Drag yellow border", "Slide whole selection window" },
                 { "R", "Reset trim & options" },
                 { "Ctrl+Z / Ctrl+Y", "Undo / Redo" },
                 { "Enter / Ctrl+S", "Save trim (Ctrl+Shift+S = Save as)" },
-                { "Ctrl+C   Â·   Ctrl+O", "Copy saved file Â· Open another file" },
+                { "Ctrl+C   ·   Ctrl+O", "Copy saved file · Open another file" },
                 { "Esc", "Close overlay / cancel / quit" }
             };
             var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(165) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             for (int i = 0; i < rows.GetLength(0); i++)
             {
@@ -1933,18 +1978,49 @@ namespace EasyCutter
             return bg;
         }
 
+        void ToggleOptions()
+        {
+            optionsOpen = !optionsOpen;
+            optionsDrawer.Visibility = optionsOpen ? Visibility.Visible : Visibility.Collapsed;
+            if (WindowState == WindowState.Normal)
+            {
+                var wa = SystemParameters.WorkArea;
+                double delta = optionsOpen ? DrawerExtraHeight : -DrawerExtraHeight;
+                double nh = Math.Max(MinHeight, Math.Min(wa.Height * 0.9, Height + delta));
+                Top = App.Clamp(Top, wa.Top, Math.Max(wa.Top, wa.Bottom - nh));
+                Height = nh;
+            }
+            UpdateOptionsPill();
+        }
+
+        void UpdateOptionsPill()
+        {
+            var active = new List<string>();
+            if (Math.Abs(clipVol - 1.0) > 0.005) active.Add("Export vol " + (clipVol <= 0.005 ? "Mute" : ((int)Math.Round(clipVol * 100)) + "%"));
+            if (fadeSec > 0.005) active.Add("Fade " + fadeSec.ToString("0.#", CultureInfo.InvariantCulture) + "s");
+            if (outputMode != 0) active.Add(((TextBlock)outPill.Child).Text);
+            if (loop) active.Add("Loop");
+            if (speedIdx != 2) active.Add(Speeds[speedIdx].ToString("0.##", CultureInfo.InvariantCulture) + "×");
+
+            string arrow = optionsOpen ? " ▴" : " ▾";
+            string lbl = active.Count > 0 ? "Options (" + active.Count + ")" + arrow : "Options" + arrow;
+            App.SetPillActive(optionsPill, optionsOpen || active.Count > 0, lbl);
+            optionsPill.ToolTip = active.Count > 0
+                ? "Active: " + string.Join(" · ", active.ToArray()) + " (E to toggle)"
+                : "Export volume, fade, format, loop, speed & Save as (E)";
+        }
+
         void LoadFile(string file)
         {
-            if (busy) { ShowHud("Savingâ€¦ wait or press Esc to cancel"); return; }
+            if (busy) { ShowHud("Saving… wait or press Esc to cancel"); return; }
             CancelWaveform();
-            timer.Stop();
             Pause();
             me.Close();
             me.ScrubbingEnabled = false;
 
             src = Path.GetFullPath(file);
             Prefs.AddRecent(src);
-            canPreview = false; hasVideo = false; lastSaved = null;
+            canPreview = false; hasVideo = false; lastSaved = null; lastTickPos = -1;
             video.Visibility = Visibility.Hidden; video.Background = null;
             clipVol = 1.0; fadeSec = 0.0; outputMode = 0; speedIdx = 2;
             undo.Clear(); redo.Clear();
@@ -1959,9 +2035,9 @@ namespace EasyCutter
             stageName.Text = Path.GetFileName(src);
             try { fileBytes = new FileInfo(src).Length; } catch { fileBytes = 0; }
             string ext = Path.GetExtension(src).TrimStart('.').ToUpperInvariant();
-            infoBadge.Text = ext + (fileBytes > 0 ? " Â· " + App.FmtBytes(fileBytes) : "");
+            infoBadge.Text = ext + (fileBytes > 0 ? " · " + App.FmtBytes(fileBytes) : "");
             infoPill.Visibility = Visibility.Collapsed;
-            stageSub.Text = "Loadingâ€¦";
+            stageSub.Text = "Loading…";
             saveBtn.Opacity = 1; broken = false;
             stageAudio.Visibility = Visibility.Visible;
             DefaultStatus();
@@ -2005,26 +2081,26 @@ namespace EasyCutter
                 me.ScrubbingEnabled = true;   // video only: on audio-only files it stops them opening
                 ShowVideo();
                 video.Visibility = Visibility.Visible;
-                stageAudio.Visibility = Visibility.Collapsed;   // don't show the file name through letterbox bars
+                stageAudio.Visibility = Visibility.Collapsed;
                 me.Position = TimeSpan.Zero;
                 me.Pause();
-                infoBadge.Text = string.Format("{0} Â· {1}Ã—{2} Â· {3}", ext, me.NaturalVideoWidth, me.NaturalVideoHeight, App.FmtBytes(fileBytes));
+                infoBadge.Text = string.Format("{0} · {1}×{2} · {3}", ext, me.NaturalVideoWidth, me.NaturalVideoHeight, App.FmtBytes(fileBytes));
                 infoPill.Visibility = Visibility.Visible;
                 if (WindowState == WindowState.Normal)
                 {
                     var wa = SystemParameters.WorkArea;
-                    double h = Math.Min(wa.Height * 0.85, Math.Max(360, (Width - 32) * me.NaturalVideoHeight / me.NaturalVideoWidth + 245));
+                    double extra = optionsOpen ? DrawerExtraHeight : 0;
+                    double h = Math.Min(wa.Height * 0.85, Math.Max(360, (Width - 32) * me.NaturalVideoHeight / me.NaturalVideoWidth + 195 + extra));
                     Top = App.Clamp(Top - (h - Height) / 2, wa.Top, Math.Max(wa.Top, wa.Bottom - h));
                     Height = h;
                 }
             }
             else
             {
-                stageSub.Text = ext + " audio Â· " + App.Fmt(dur) + (fileBytes > 0 ? " Â· " + App.FmtBytes(fileBytes) : "");
+                stageSub.Text = ext + " audio · " + App.Fmt(dur) + (fileBytes > 0 ? " · " + App.FmtBytes(fileBytes) : "");
             }
             UpdateOutputPills();
             ApplyAudioVolume();
-            timer.Start();
         }
 
         void ShowVideo()
@@ -2043,9 +2119,9 @@ namespace EasyCutter
                 {
                     hasVideo = info.HasVideo;
                     Begin(info.Duration);
-                    stageSub.Text = Path.GetExtension(src).TrimStart('.').ToUpperInvariant() + " Â· " + App.Fmt(info.Duration) + " (preview unavailable)";
+                    stageSub.Text = Path.GetExtension(src).TrimStart('.').ToUpperInvariant() + " · " + App.Fmt(info.Duration) + " (preview unavailable)";
                     UpdateOutputPills();
-                    SetStatus("Preview not supported for this format â€” trimming still works.", false);
+                    SetStatus("Preview not supported for this format — trimming still works.", false);
                     return;
                 }
             }
@@ -2056,7 +2132,7 @@ namespace EasyCutter
 
         void OnMediaEnded(object s, EventArgs e)
         {
-            if (loop && canPreview) { SeekTo(tl.Start); me.Play(); me.SpeedRatio = Speeds[speedIdx]; playing = true; playIcon.Text = "âšâš"; }
+            if (loop && canPreview) { SeekTo(tl.Start); StartPlayback(); }
             else Pause();
         }
 
@@ -2069,20 +2145,15 @@ namespace EasyCutter
 
         void Tick(object s, EventArgs e)
         {
-            if (!playing) return;
+            if (!playing) { timer.Stop(); return; }
             double p = me.Position.TotalSeconds;
             if (p >= tl.End)
             {
-                if (loop)
-                {
-                    p = tl.Start;
-                    me.Position = TimeSpan.FromSeconds(p);
-                }
-                else
-                {
-                    Pause(); p = tl.End; me.Position = TimeSpan.FromSeconds(p);
-                }
+                if (loop) { p = tl.Start; me.Position = TimeSpan.FromSeconds(p); }
+                else { Pause(); p = tl.End; me.Position = TimeSpan.FromSeconds(p); }
             }
+            if (Math.Abs(p - lastTickPos) < 0.005) return;
+            lastTickPos = p;
             tl.Pos = p;
             tl.EnsureVisible(p);
             tl.InvalidateVisual();
@@ -2091,30 +2162,36 @@ namespace EasyCutter
         void SeekTo(double t)
         {
             tl.Pos = App.Clamp(t, 0, tl.Duration);
+            lastTickPos = tl.Pos;
             if (canPreview) me.Position = TimeSpan.FromSeconds(tl.Pos);
             tl.InvalidateVisual();
+        }
+
+        void StartPlayback()
+        {
+            me.Play();
+            me.SpeedRatio = Speeds[speedIdx];
+            playing = true;
+            playIcon.Text = "❚❚";
+            timer.Start();
         }
 
         void Toggle()
         {
             if (!canPreview) return;
-            if (playing) { Pause(); ShowHud("âšâš"); return; }
+            if (playing) { Pause(); ShowHud("❚❚"); return; }
             if (tl.Pos < tl.Start || tl.Pos >= tl.End - 0.05) SeekTo(tl.Start);
-            me.Play();
-            me.SpeedRatio = Speeds[speedIdx];
-            playing = true; playIcon.Text = "âšâš";
-            ShowHud("â–¶");
+            StartPlayback();
+            ShowHud("▶");
         }
 
-        void Pause() { me.Pause(); playing = false; playIcon.Text = "â–¶"; }
+        void Pause() { timer.Stop(); me.Pause(); playing = false; playIcon.Text = "▶"; }
 
         void PreviewCut(bool nearEnd)
         {
             if (!canPreview) return;
-            double target = nearEnd ? Math.Max(tl.Start, tl.End - 2.0) : tl.Start;
-            SeekTo(target);
-            me.Play(); me.SpeedRatio = Speeds[speedIdx];
-            playing = true; playIcon.Text = "âšâš";
+            SeekTo(nearEnd ? Math.Max(tl.Start, tl.End - 2.0) : tl.Start);
+            StartPlayback();
             ShowHud(nearEnd ? "Preview last 2s" : "Preview selection");
         }
 
@@ -2123,6 +2200,7 @@ namespace EasyCutter
             loop = !loop;
             Prefs.Loop = loop;
             App.SetPillActive(loopPill, loop, null);
+            UpdateOptionsPill();
             ShowHud(loop ? "Loop On" : "Loop Off");
         }
 
@@ -2132,8 +2210,9 @@ namespace EasyCutter
             speedIdx = idx;
             double sp = Speeds[speedIdx];
             if (canPreview) me.SpeedRatio = sp;
-            string lbl = sp.ToString("0.##", CultureInfo.InvariantCulture) + "Ã—";
+            string lbl = sp.ToString("0.##", CultureInfo.InvariantCulture) + "×";
             App.SetPillActive(speedPill, speedIdx != 2, lbl);
+            UpdateOptionsPill();
             if (announce) ShowHud("Speed " + lbl);
         }
 
@@ -2142,7 +2221,7 @@ namespace EasyCutter
             muted = !muted;
             Prefs.Muted = muted;
             ApplyAudioVolume();
-            ShowHud(muted ? "Muted" : "Preview " + ((int)Math.Round(previewVol * 100)) + "%");
+            ShowHud(muted ? "Muted" : "Volume " + ((int)Math.Round(previewVol * 100)) + "%");
         }
 
         void ToggleClipMute()
@@ -2152,7 +2231,7 @@ namespace EasyCutter
             clipVolSlider.SetValue(clipVol);
             UpdateClipVolUi();
             ApplyAudioVolume();
-            ShowHud(clipVol <= 0.005 ? "Clip volume: Muted" : "Clip volume: 100%");
+            ShowHud((clipVol <= 0.005 ? "Export vol: Muted" : "Export vol: 100%") + EffectsWarning());
         }
 
         void ApplyAudioVolume()
@@ -2163,7 +2242,7 @@ namespace EasyCutter
             prevVolSlider.SetValue(muted ? 0 : previewVol);
             int lvl = (muted || previewVol <= 0.005) ? 0 : (previewVol < 0.5 ? 1 : 2);
             prevVolIcon.Set(lvl, lvl == 0 ? App.Muted : Brushes.White);
-            volLbl.Text = (muted ? "0%" : ((int)Math.Round(previewVol * 100)) + "%");
+            prevVolSlider.ToolTip = "Listening volume: " + (muted ? "Muted" : ((int)Math.Round(previewVol * 100)) + "%") + " (↑/↓ or scroll)";
         }
 
         void UpdateClipVolUi()
@@ -2176,6 +2255,7 @@ namespace EasyCutter
             clipVolLbl.Text = clipVol <= 0.005 ? "Mute" : ((int)Math.Round(clipVol * 100)) + "%";
             clipVolLbl.Foreground = changed ? App.Accent : App.Muted;
             UpdateResetVisibility();
+            UpdateOptionsPill();
         }
 
         void CycleFade()
@@ -2188,12 +2268,11 @@ namespace EasyCutter
             ShowHud((fadeSec > 0 ? "Fade " + fadeSec.ToString("0.#", CultureInfo.InvariantCulture) + "s" : "Fade: Off") + (fadeSec > 0 ? EffectsWarning() : ""));
         }
 
-        // Volume/fade export without ffmpeg only works for plain .wav â†’ .wav. Warn while editing, not after saving.
         string EffectsWarning()
         {
             if (ffmpegPresent || (Math.Abs(clipVol - 1.0) <= 0.005 && fadeSec <= 0.005)) return "";
             bool wavOnly = src != null && Path.GetExtension(src).Equals(".wav", StringComparison.OrdinalIgnoreCase) && outputMode == 0;
-            return wavOnly ? "" : "  Â·  needs ffmpeg.exe to export";
+            return wavOnly ? "" : "  ·  needs ffmpeg.exe to export";
         }
 
         string[] AudioConvertTargets()
@@ -2221,14 +2300,15 @@ namespace EasyCutter
             App.SetPillActive(fadePill, fadeOn, fadeOn ? "Fade: " + fadeSec.ToString("0.#", CultureInfo.InvariantCulture) + "s" : "Fade: Off");
             string outLabel;
             if (hasVideo)
-                outLabel = outputMode == 1 ? "Audio only" : (outputMode == 2 ? "Mute video" : "Video");
+                outLabel = outputMode == 1 ? "Audio only" : (outputMode == 2 ? "Mute video" : "Original");
             else
             {
                 string[] targets = AudioConvertTargets();
-                outLabel = (outputMode >= 1 && outputMode <= targets.Length) ? "â†’ " + targets[outputMode - 1].TrimStart('.').ToUpperInvariant() : "Format: Same";
+                outLabel = (outputMode >= 1 && outputMode <= targets.Length) ? "→ " + targets[outputMode - 1].TrimStart('.').ToUpperInvariant() : "Original";
             }
             App.SetPillActive(outPill, outputMode != 0, outLabel);
             UpdateResetVisibility();
+            UpdateOptionsPill();
         }
 
         void UpdateZoomBadge()
@@ -2236,7 +2316,7 @@ namespace EasyCutter
             if (tl.Zoom > 1.02)
             {
                 zoomPill.Visibility = Visibility.Visible;
-                App.SetPillActive(zoomPill, true, tl.Zoom.ToString("0.0", CultureInfo.InvariantCulture) + "Ã—  Reset");
+                App.SetPillActive(zoomPill, true, tl.Zoom.ToString("0.0", CultureInfo.InvariantCulture) + "×  Reset");
             }
             else zoomPill.Visibility = Visibility.Collapsed;
         }
@@ -2386,8 +2466,9 @@ namespace EasyCutter
 
         void DefaultStatus()
         {
+            progTrack.Visibility = Visibility.Collapsed;
             statusActions.Visibility = Visibility.Collapsed;
-            statusMain.Text = "Space play  Â·  I / O cut  Â·  Wheel zoom  Â·  M mute  Â·  ? shortcuts";
+            statusMain.Text = "Space play  ·  Drag yellow handles  ·  Wheel zoom  ·  E options  ·  ? keys";
             statusMain.Foreground = App.Muted;
         }
 
@@ -2421,7 +2502,7 @@ namespace EasyCutter
                     case Key.S: if (shift) SaveAs(); else Save(null); e.Handled = true; return;
                     case Key.O: OpenAnotherFile(); e.Handled = true; return;
                     case Key.C: if (lastSaved != null) { CopySavedFile(); e.Handled = true; } return;
-                    case Key.D0: case Key.NumPad0: tl.ResetZoom(); ShowHud("Zoom 1Ã—"); e.Handled = true; return;
+                    case Key.D0: case Key.NumPad0: tl.ResetZoom(); ShowHud("Zoom 1×"); e.Handled = true; return;
                     case Key.OemPlus: case Key.Add: tl.ZoomAt(1.5, tl.ActualWidth / 2); e.Handled = true; return;
                     case Key.OemMinus: case Key.Subtract: tl.ZoomAt(1.0 / 1.5, tl.ActualWidth / 2); e.Handled = true; return;
                     case Key.Left: SeekTo(Math.Max(0, tl.Pos - 0.033)); e.Handled = true; return;
@@ -2445,9 +2526,13 @@ namespace EasyCutter
                     break;
                 case Key.Left: SeekTo(Math.Max(0, tl.Pos - step)); break;
                 case Key.Right: SeekTo(Math.Min(tl.Duration, tl.Pos + step)); break;
+                case Key.OemComma: SeekTo(Math.Max(0, tl.Pos - 0.033)); break;
+                case Key.OemPeriod: SeekTo(Math.Min(tl.Duration, tl.Pos + 0.033)); break;
                 case Key.Up: AdjustPreviewVol(0.05); break;
                 case Key.Down: AdjustPreviewVol(-0.05); break;
                 case Key.M: ToggleMute(); break;
+                case Key.E: ToggleOptions(); break;
+                case Key.F: CycleFade(); break;
                 case Key.L: ToggleLoop(); break;
                 case Key.P: PreviewCut(shift); break;
                 case Key.R: ResetEdits(); break;
@@ -2470,7 +2555,7 @@ namespace EasyCutter
             Prefs.PreviewVolume = previewVol;
             Prefs.Muted = false;
             ApplyAudioVolume();
-            ShowHud("Preview " + ((int)Math.Round(previewVol * 100)) + "%");
+            ShowHud("Volume " + ((int)Math.Round(previewVol * 100)) + "%");
         }
 
         // ---- File & post-save actions ----
@@ -2492,7 +2577,7 @@ namespace EasyCutter
             {
                 var col = new StringCollection(); col.Add(lastSaved);
                 Clipboard.SetFileDropList(col);
-                ShowHud("File copied â€” Ctrl+V anywhere!");
+                ShowHud("File copied — Ctrl+V anywhere!");
             }
             catch
             {
@@ -2556,7 +2641,7 @@ namespace EasyCutter
             {
                 try { p.StandardInput.WriteLine("cancel"); p.StandardInput.Close(); } catch { }
             }
-            ShowHud("Cancellingâ€¦");
+            ShowHud("Cancelling…");
         }
 
         async void Save(string customOut)
@@ -2564,21 +2649,29 @@ namespace EasyCutter
             if (busy || broken) return;
             busy = true; workerCanceled = false; Pause(); lastSaved = null;
             var label = (TextBlock)saveBtn.Child;
-            label.Text = "Savingâ€¦ (Cancel)";
-            SetStatus("Trimming " + App.Fmt(tl.Start) + " â†’ " + App.Fmt(tl.End) + "â€¦", false);
+            label.Text = "Cancel";
+            progFill.Width = 0;
+            progTrack.Visibility = Visibility.Visible;
+            string rangeText = "Trimming " + App.Fmt(tl.Start) + " → " + App.Fmt(tl.End);
+            SetStatus(rangeText + "…", false);
             var opt = BuildTrimOptions(customOut);
             try
             {
                 Action<double> prog = p => Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    if (busy) label.Text = ((int)(p * 100)) + "% Â· Cancel";
+                    if (!busy) return;
+                    double c = App.Clamp(p, 0, 1);
+                    progFill.Width = Math.Max(0, progTrack.ActualWidth * c);
+                    statusMain.Text = rangeText + "…  " + ((int)(c * 100)) + "%";
                 }));
                 lastSaved = await Worker(tl.Start, tl.End, opt, prog);
+                progTrack.Visibility = Visibility.Collapsed;
                 SetStatus("Saved " + Path.GetFileName(lastSaved), true);
                 ShowHud("Saved!");
             }
             catch (Exception ex)
             {
+                progTrack.Visibility = Visibility.Collapsed;
                 if (workerCanceled) { DefaultStatus(); ShowHud("Cancelled"); }
                 else SetStatus(ex.Message, false);
             }
@@ -2598,7 +2691,7 @@ namespace EasyCutter
         // whose preview player has the same file open.
         Task<string> Worker(double a, double b, TrimOptions opt, Action<double> progress)
         {
-            string file = src;   // capture now: src changes if another file is opened mid-save
+            string file = src;
             return Task.Run(() =>
             {
                 var inv = CultureInfo.InvariantCulture;
@@ -2656,11 +2749,11 @@ namespace EasyCutter
             var title = App.Text("EasyCutter", 22, Brushes.White); title.FontWeight = FontWeights.Bold;
             sp.Children.Add(title);
             var msg = App.Text(installError == null
-                ? "Ready. Right-click any audio or video file and pick â€œTrim Fileâ€."
+                ? "Ready. Right-click any audio or video file and pick “Trim File”."
                 : "Could not set up the right-click menu: " + installError, 14, installError == null ? Brushes.White : App.Accent);
             msg.TextWrapping = TextWrapping.Wrap; msg.Margin = new Thickness(0, 10, 0, 4);
             sp.Children.Add(msg);
-            var tip = App.Text("Windows 11: it's under â€œShow more optionsâ€ (or Shift + right-click). You can also drop a file here.", 12, App.Muted);
+            var tip = App.Text("Windows 11: it's under “Show more options” (or Shift + right-click). You can also drop a file here.", 12, App.Muted);
             tip.TextWrapping = TextWrapping.Wrap;
             sp.Children.Add(tip);
 
@@ -2676,7 +2769,6 @@ namespace EasyCutter
             row.Children.Add(un);
             sp.Children.Add(row);
 
-            // Recent files
             var recent = Prefs.GetRecent();
             if (recent.Count > 0)
             {
@@ -2705,7 +2797,7 @@ namespace EasyCutter
                 }
             }
 
-            var ver = App.Text("v" + App.Version + (Trimmer.FindFfmpeg() != null ? "  Â·  ffmpeg detected" : ""), 11, App.Muted);
+            var ver = App.Text("v" + App.Version + (Trimmer.FindFfmpeg() != null ? "  ·  ffmpeg detected" : ""), 11, App.Muted);
             ver.Margin = new Thickness(0, 14, 0, 0);
             sp.Children.Add(ver);
             Content = sp;

@@ -10,6 +10,6 @@ $refs = @(
     "$fw\System.Runtime.dll", "$fw\System.Threading.Tasks.dll",
     "$md\Windows.Foundation.winmd", "$md\Windows.Storage.winmd", "$md\Windows.Media.winmd"
 ) | ForEach-Object { "/r:$_" }
-& "$fw\csc.exe" /nologo /optimize+ /target:winexe /platform:anycpu "/win32icon:$PSScriptRoot\src\icon.ico" "/out:$PSScriptRoot\dist\EasyCutter.exe" $refs "$PSScriptRoot\src\EasyCutter.cs"
+& "$fw\csc.exe" /nologo /optimize+ /codepage:65001 /target:winexe /platform:anycpu "/win32icon:$PSScriptRoot\src\icon.ico" "/out:$PSScriptRoot\dist\EasyCutter.exe" $refs "$PSScriptRoot\src\EasyCutter.cs"
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 Get-Item "$PSScriptRoot\dist\EasyCutter.exe" | Select-Object Name, Length

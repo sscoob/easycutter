@@ -3,7 +3,7 @@
 <h1 align="center">EasyCutter</h1>
 
 <p align="center"><b>Right-click any audio or video file → Trim File. Done.</b><br>
-A 96 KB Windows tool. No installer, no ads, no account, nothing else to download.</p>
+A 101 KB Windows tool. No installer, no ads, no account, nothing else to download.</p>
 
 <p align="center"><a href="https://github.com/sscoob/easycutter/releases/latest/download/EasyCutter.exe"><b>⬇ Download EasyCutter.exe</b></a> · <a href="https://sscoob.github.io/easycutter/">Website</a></p>
 
@@ -13,18 +13,19 @@ A 96 KB Windows tool. No installer, no ads, no account, nothing else to download
 
 1. Download `EasyCutter.exe` and double-click it once. That adds **Trim File** to your right-click menu (just for your user, no admin needed).
 2. Right-click any audio or video file → **Trim File**.
-3. Drag the yellow handles, adjust volume or fades if you want, press **Save trim**. The new file lands next to the original as `name (trim).mp3`. Your original is never touched.
+3. Drag the yellow handles and press **Save trim**. Need export volume, fades, loop, speed, or format conversion? Click **Options** (`E`). Your original file is never touched.
 
 > Windows 11 with the new menu: Trim File is under **Show more options** (or Shift + right-click).
 
 ## What's inside
 
-- **Waveform timeline** with mouse-wheel **zoom (up to 40×)**, pan, hover time preview, snap-to-playhead, and draggable selection window (grab the yellow top/bottom edge or Alt+drag).
-- **Preview & clip volume** — separate listening volume (remembered across sessions) and exported **Clip vol (0% Mute → 200% Boost)**.
+- **Calm single-bar layout** — just Play, timestamps, listening volume, **Options ▾**, and **Save trim**. Active options light up as `Options (N)` so nothing is hidden or cluttered.
+- **Waveform timeline** with mouse-wheel **zoom (up to 40×)**, pan, edge time markers, hover time preview, snap-to-playhead, **double-click handle snap**, and draggable selection window (grab the yellow top/bottom edge or Alt+drag).
+- **Listening & export volume** — separate listening volume (remembered across sessions) and **Export vol (0% Mute → 200% Boost)** inside Options.
 - **Fade in / out** (`0.5s`, `1s`, `2s`), **Loop selection**, **Playback speed** (`0.5×`–`2×`), and **Undo / Redo**.
 - **1-click output modes** — extract **Audio only** or **Mute video** from videos, or convert audio to MP3 / WAV / M4A.
-- **Click any timestamp** to type an exact start, end, or duration.
-- **Estimated output size**, **Save as…**, cancelable exports, drag-and-drop new files onto the editor, recent files on Home, and **Copy file** (`Ctrl+C`) after saving so you can paste straight into Discord or anywhere else.
+- **Click any timestamp** to type an exact start, end, or duration (accepts commas too, like `1:02,5`).
+- **Visual progress bar**, estimated output size, **Save as…**, cancelable exports (closing mid-save lets the export finish), drag-and-drop new files onto the editor, recent files on Home, and **Copy file** (`Ctrl+C`) after saving to paste straight into Discord.
 
 ### Keys
 
@@ -32,12 +33,12 @@ A 96 KB Windows tool. No installer, no ads, no account, nothing else to download
 | --- | --- |
 | Space / Click stage | Play / pause the selection (double-click to maximize) |
 | I / O (or `[` / `]`) | Set start / end at the playhead |
-| ← → | Nudge playhead 0.1 s (`Shift` = 1 s · `Ctrl` = 1 frame) |
-| ↑ ↓ / M | Preview volume / Mute |
-| L | Toggle loop selection |
+| ← → / `,` `.` | Nudge 0.1 s (`Shift` = 1 s) · step 1 frame |
+| ↑ ↓ / M | Listening volume / Mute |
+| E / F / L | Toggle Options drawer / Cycle fade / Toggle loop |
 | P / Shift+P | Preview from start / preview last 2 s before end |
 | Home / End | Jump to start / end handle |
-| Wheel on timeline | Zoom in / out (`Ctrl+0` resets) |
+| Wheel / Double-click handle | Zoom in / out (`Ctrl+0` resets) · snap handle to playhead |
 | R | Reset trim & output options |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Enter / Ctrl+S | Save trim (`Ctrl+Shift+S` = Save as…) |
