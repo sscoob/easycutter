@@ -54,24 +54,30 @@ Check 'start handle cannot pass end' ((& $get 'Start') -lt (& $get 'End'))
 & $call 'Press' @([double]412); & $call 'Move' @([double]-50); & $call 'Release' $null
 Check 'end handle stays after start' ((& $get 'End') -gt (& $get 'Start'))
 
-# Zoom & pan
+# Zoom, pan & natural scrollbar drag
 & $call 'ZoomAt' @([double]2.0, [double]262)   # center at t=5s -> ViewSpan=5s, ViewStart=2.5s
 Check 'zoom 2x centers around cursor' ([Math]::Abs((& $prop 'Zoom') - 2.0) -lt 0.001 -and [Math]::Abs((& $prop 'ViewStart') - 2.5) -lt 0.01)
 & $call 'PanBySeconds' @([double]1.0)
 Check 'pan shifts viewStart by +1s' ([Math]::Abs((& $prop 'ViewStart') - 3.5) -lt 0.01)
+# Drag bottom scrollbar right by +50px (= +1s of 10s duration) -> ViewStart should increase naturally to 4.5s
+& $call 'Press' @([double]200, [double]78, [bool]$false); & $call 'Move' @([double]250, [bool]$false); & $call 'Release' $null
+Check 'scrollbar drags in natural direction' ((& $prop 'ViewStart') -gt 4.0)
 & $call 'ResetZoom' $null
 Check 'reset zoom restores 1x' ([Math]::Abs((& $prop 'Zoom') - 1.0) -lt 0.001 -and [Math]::Abs((& $prop 'ViewStart')) -lt 0.001)
 
-# ---- 2. MiniSlider (snap + bounds) ----
+# ---- 2. MiniSlider (snap, bounds, DragEnded) ----
 $sl = [Activator]::CreateInstance($asm.GetType('EasyCutter.MiniSlider'), @([double]114))
 $sl.GetType().GetField('Min').SetValue($sl, 0.0)
 $sl.GetType().GetField('Max').SetValue($sl, 2.0)
 $sl.GetType().GetField('SnapValue').SetValue($sl, 1.0)
 $sl.GetType().GetField('SnapThreshold').SetValue($sl, 0.08)
-$sl.Measure([Windows.Size]::new(114, 24)); $sl.Arrange([Windows.Rect]::new(0, 0, 114, 24)) # track = 100px => x = 7 + 50*v
+$script:slEnded = 0
+$sl.add_DragEnded([Action]{ $script:slEnded++ })
+$sl.Measure([Windows.Size]::new(114, 26)); $sl.Arrange([Windows.Rect]::new(0, 0, 114, 26)) # track = 100px => x = 7 + 50*v
 $sl.GetType().GetMethod('Press', $bf).Invoke($sl, @([double]59)) # raw v = 1.04 -> snaps to 1.0
 $sl.GetType().GetMethod('Release', $bf).Invoke($sl, $null)
 Check 'MiniSlider snaps to 1.0' ([Math]::Abs([double]$sl.GetType().GetField('Value').GetValue($sl) - 1.0) -lt 0.001)
+Check 'MiniSlider fires DragEnded on release' ($script:slEnded -eq 1)
 $sl.GetType().GetMethod('Press', $bf).Invoke($sl, @([double]999))
 $sl.GetType().GetMethod('Release', $bf).Invoke($sl, $null)
 Check 'MiniSlider clamps at Max (2.0)' ([Math]::Abs([double]$sl.GetType().GetField('Value').GetValue($sl) - 2.0) -lt 0.001)
@@ -204,6 +210,18 @@ Check 'silent video with --vol & --fade succeeds' ($vSil -and (Test-Path $vSil) 
 $vFmt = (& $exe --trim "$tmp\a.mp3" 1 4 --format .wav | Select-Object -Last 1)
 $mFmt = if ($vFmt -and (Test-Path $vFmt)) { GetAudioMetrics $vFmt } else { @{ Dur = 0 } }
 Check ("convert mp3 -> wav {0:0.00}s" -f $mFmt.Dur) ($vFmt -and $vFmt.EndsWith('.wav') -and [Math]::Abs($mFmt.Dur - 3) -lt 0.15)
+
+# Video to GIF export (with fade) + audio-to-GIF rejection
+$vGif = (& $exe --trim "$tmp\v.mp4" 1 3 --format .gif --fade 0.5 | Select-Object -Last 1)
+$gifOk = $false
+if ($vGif -and (Test-Path $vGif) -and (Get-Item $vGif).Length -gt 2000) {
+    $hdr = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($vGif)[0..5])
+    $gifOk = $hdr -eq 'GIF89a'
+}
+Check 'video --format .gif with fade exports valid GIF89a' ($vGif -and $vGif.EndsWith('.gif') -and $gifOk)
+$gifErr = Join-Path $tmp 'giferr.txt'
+$gifBad = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 3 --format .gif" -NoNewWindow -Wait -PassThru -RedirectStandardError $gifErr
+Check 'audio --format .gif reports video track needed' ($gifBad.ExitCode -ne 0 -and (Get-Content $gifErr -Raw) -match 'video track')
 
 # Overwrite protection: --out equal to source must fail cleanly
 $owProc = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --out `"$tmp\a.mp3`"" -NoNewWindow -Wait -PassThru

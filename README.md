@@ -3,7 +3,7 @@
 <h1 align="center">EasyCutter</h1>
 
 <p align="center"><b>Right-click any audio or video file → Trim File. Done.</b><br>
-A 101 KB Windows tool. No installer, no ads, no account, nothing else to download.</p>
+A 118 KB Windows tool. No installer, no ads, no account, nothing else to download.</p>
 
 <p align="center"><a href="https://github.com/sscoob/easycutter/releases/latest/download/EasyCutter.exe"><b>⬇ Download EasyCutter.exe</b></a> · <a href="https://sscoob.github.io/easycutter/">Website</a></p>
 
@@ -13,19 +13,18 @@ A 101 KB Windows tool. No installer, no ads, no account, nothing else to downloa
 
 1. Download `EasyCutter.exe` and double-click it once. That adds **Trim File** to your right-click menu (just for your user, no admin needed).
 2. Right-click any audio or video file → **Trim File**.
-3. Drag the yellow handles and press **Save trim**. Need export volume, fades, loop, speed, or format conversion? Click **Options** (`E`). Your original file is never touched.
+3. Drag the yellow handles and press **Save trim**. Need export volume, fades, GIF export, loop, speed, or format conversion? Click **Options** (`E`). Your original file is never touched.
 
 > Windows 11 with the new menu: Trim File is under **Show more options** (or Shift + right-click).
 
 ## What's inside
 
-- **Calm single-bar layout** — just Play, timestamps, listening volume, **Options ▾**, and **Save trim**. Active options light up as `Options (N)` so nothing is hidden or cluttered.
-- **Waveform timeline** with mouse-wheel **zoom (up to 40×)**, pan, edge time markers, hover time preview, snap-to-playhead, **double-click handle snap**, and draggable selection window (grab the yellow top/bottom edge or Alt+drag).
-- **Listening & export volume** — separate listening volume (remembered across sessions) and **Export vol (0% Mute → 200% Boost)** inside Options.
-- **Fade in / out** (`0.5s`, `1s`, `2s`), **Loop selection**, **Playback speed** (`0.5×`–`2×`), and **Undo / Redo**.
-- **1-click output modes** — extract **Audio only** or **Mute video** from videos, or convert audio to MP3 / WAV / M4A.
-- **Click any timestamp** to type an exact start, end, or duration (accepts commas too, like `1:02,5`).
-- **Visual progress bar**, estimated output size, **Save as…**, cancelable exports (closing mid-save lets the export finish), drag-and-drop new files onto the editor, recent files on Home, and **Copy file** (`Ctrl+C`) after saving to paste straight into Discord.
+- **Calm single-bar layout + structured 2-row Options drawer (`E`)** — opens with just Play, clickable timestamps, listening volume, **Options ▾**, and **Save trim**. Active options light up as `Options (N)` with a summary tooltip.
+- **Cached waveform timeline** — 2-draw-call cached waveform geometry, mouse-wheel **zoom (up to 40×)**, `Shift+Wheel` & natural scrollbar pan, ruler timestamps, hover time pill, **double-click handle snap**, draggable selection window, **visual fade-in/out curves**, and **export-volume waveform scaling**.
+- **Listening & export volume + live fade preview** — separate listening volume (remembered without registry spam) and **Export vol (0% Mute → 200% Boost)**. Fades (`0.5s`, `1s`, `2s`, `3s`) preview live during playback before you save.
+- **1-click output modes** — videos: `Original`, `Audio only`, `Mute video`, and palette-optimized **`→ GIF`**; audio: `Original`, `MP3`, `WAV`, `M4A`.
+- **In-place timestamp editing** — click any timestamp to edit right in place (accepts commas like `1:02,5`), or right-click Start/End to snap to the playhead.
+- **Instant sharing & comfort** — smooth yellow progress bar, smart output size estimate, **Save as…**, cancelable exports (closing mid-save still finishes), **Copy file (`Ctrl+C`)** OR **drag the saved status straight into Discord / Explorer**, and a clean drop-zone Home window with recent files.
 
 ### Keys
 
@@ -38,7 +37,8 @@ A 101 KB Windows tool. No installer, no ads, no account, nothing else to downloa
 | E / F / L | Toggle Options drawer / Cycle fade / Toggle loop |
 | P / Shift+P | Preview from start / preview last 2 s before end |
 | Home / End | Jump to start / end handle |
-| Wheel / Double-click handle | Zoom in / out (`Ctrl+0` resets) · snap handle to playhead |
+| Wheel / Shift+Wheel | Zoom in / out (`Ctrl+0` resets) · Pan when zoomed |
+| Double-click handle | Snap handle to playhead |
 | R | Reset trim & output options |
 | Ctrl+Z / Ctrl+Y | Undo / Redo |
 | Enter / Ctrl+S | Save trim (`Ctrl+Shift+S` = Save as…) |
@@ -52,7 +52,7 @@ Uses the media engine built into Windows, so it works out of the box with:
 **mp3, m4a, wav, wma, mp4, mov, mkv, webm, avi, wmv**.
 mkv, mov, webm and avi are saved as mp4. Pure `.wav` volume/fade exports also work without `ffmpeg`.
 
-Want **flac, ogg, opus**, waveform for compressed files, or volume boost/fade on MP3/MP4? Put [`ffmpeg.exe`](https://www.gyan.dev/ffmpeg/builds/) next to `EasyCutter.exe` (or anywhere on your PATH). EasyCutter detects and uses it automatically.
+Want **GIF export**, **flac, ogg, opus**, waveforms for compressed files, or volume boost/fade on MP3/MP4? Put [`ffmpeg.exe`](https://www.gyan.dev/ffmpeg/builds/) next to `EasyCutter.exe` (or anywhere on your PATH). EasyCutter detects and uses it automatically.
 
 ## Notes
 
