@@ -247,7 +247,7 @@ $vCap = (& $exe --trim "$tmp\v.mp4" 0 5 --max-mb 0.5 --out "$tmp\capped.mp4" | S
 $capBytes = if ($vCap -and (Test-Path $vCap)) { (Get-Item $vCap).Length } else { 0 }
 Check ("video --max-mb 0.5 fits under cap ({0} KB)" -f [int]($capBytes / 1024)) ($capBytes -gt 5000 -and $capBytes -lt 600000)
 
-# Video frame grab (--frame -> valid PNG) + audio rejection
+# Video frame grab (--frame -> valid PNG) + rotated frame + audio rejection
 $frOut = (& $exe --frame "$tmp\v.mp4" 1.5 --out "$tmp\grab.png" | Select-Object -Last 1)
 $pngOk = $false
 if ($frOut -and (Test-Path $frOut) -and (Get-Item $frOut).Length -gt 1000) {
@@ -255,9 +255,43 @@ if ($frOut -and (Test-Path $frOut) -and (Get-Item $frOut).Length -gt 1000) {
     $pngOk = ($b4[0] -eq 0x89 -and $b4[1] -eq 0x50 -and $b4[2] -eq 0x4E -and $b4[3] -eq 0x47)
 }
 Check 'video --frame exports valid PNG' ($frOut -and $pngOk)
+$frRot = (& $exe --frame "$tmp\v.mp4" 1.5 --rotate 90 --out "$tmp\grab90.png" | Select-Object -Last 1)
+$rotPngOk = $false
+if ($frRot -and (Test-Path $frRot)) {
+    $pb = [IO.File]::ReadAllBytes($frRot)
+    $pw = ([int]$pb[16] -shl 24) -bor ([int]$pb[17] -shl 16) -bor ([int]$pb[18] -shl 8) -bor [int]$pb[19]
+    $ph = ([int]$pb[20] -shl 24) -bor ([int]$pb[21] -shl 16) -bor ([int]$pb[22] -shl 8) -bor [int]$pb[23]
+    $rotPngOk = ($pw -eq 360 -and $ph -eq 640)
+}
+Check 'video --frame --rotate 90 swaps 640x360 -> 360x640' $rotPngOk
 $frErr = Join-Path $tmp 'frerr.txt'
 $frBad = Start-Process $exe -ArgumentList "--frame `"$tmp\a.mp3`" 1.0" -NoNewWindow -Wait -PassThru -RedirectStandardError $frErr
 Check 'audio --frame reports no video track' ($frBad.ExitCode -ne 0 -and (Get-Content $frErr -Raw) -match 'no video track')
+
+# Cut-out middle mode (--cut-out on audio, video, and full-range guard)
+$coMp3 = (& $exe --trim "$tmp\a.mp3" 3 7 --cut-out --out "$tmp\cutout.mp3" | Select-Object -Last 1)
+$mCoA = if ($coMp3 -and (Test-Path $coMp3)) { GetAudioMetrics $coMp3 } else { @{ Dur = 0 } }
+Check ("--cut-out mp3 3s-7s of 10s -> {0:0.00}s" -f $mCoA.Dur) ([Math]::Abs($mCoA.Dur - 6) -lt 0.2)
+
+$coVid = (& $exe --trim "$tmp\v.mp4" 3 7 --cut-out --out "$tmp\cutout.mp4" | Select-Object -Last 1)
+$mCoV = if ($coVid -and (Test-Path $coVid)) { GetAudioMetrics $coVid } else { @{ Dur = 0 } }
+Check ("--cut-out mp4 3s-7s of 10s -> {0:0.00}s" -f $mCoV.Dur) ($coVid -and (Get-Item $coVid).Length -gt 10000 -and [Math]::Abs($mCoV.Dur - 6) -lt 0.25)
+
+$coErr = Join-Path $tmp 'coerr.txt'
+$coBad = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 0 10 --cut-out" -NoNewWindow -Wait -PassThru -RedirectStandardError $coErr
+Check '--cut-out full range reports nothing left to keep' ($coBad.ExitCode -ne 0 -and (Get-Content $coErr -Raw) -match 'Nothing left')
+
+# Video rotate (--rotate 90 swaps 640x360 -> 360x640)
+$rotVid = (& $exe --trim "$tmp\v.mp4" 1 3 --rotate 90 --out "$tmp\rot90.mp4" | Select-Object -Last 1)
+$rotProbe = & $exe --frame "$rotVid" 0.5 --out "$tmp\rot90_check.png" | Select-Object -Last 1
+$rotVidOk = $false
+if ($rotProbe -and (Test-Path $rotProbe)) {
+    $rb = [IO.File]::ReadAllBytes($rotProbe)
+    $rw = ([int]$rb[16] -shl 24) -bor ([int]$rb[17] -shl 16) -bor ([int]$rb[18] -shl 8) -bor [int]$rb[19]
+    $rh = ([int]$rb[20] -shl 24) -bor ([int]$rb[21] -shl 16) -bor ([int]$rb[22] -shl 8) -bor [int]$rb[23]
+    $rotVidOk = ($rw -eq 360 -and $rh -eq 640)
+}
+Check 'video --rotate 90 produces 360x640 mp4' $rotVidOk
 
 # Overwrite protection: --out equal to source must fail cleanly
 $owProc = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --out `"$tmp\a.mp3`"" -NoNewWindow -Wait -PassThru
@@ -284,6 +318,9 @@ try {
     $nwn = (& $exe --trim "$tmp\quiet.wav" 1 4 --normalize --out "$tmp\noff_norm.wav" | Select-Object -Last 1)
     $env:PATH = $savedPath; $mNwn = if ($nwn -and (Test-Path $nwn)) { GetAudioMetrics $nwn } else { @{ Rms = 0 } }; $env:PATH = (($savedPath -split ';') | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'ffmpeg.exe')) }) -join ';'
     Check ("no-ffmpeg: native WAV --normalize boosts RMS {0:0.000} > {1:0.000}" -f $mNwn.Rms, $qWavM.Rms) ($nwn -and $mNwn.Rms -gt $qWavM.Rms * 5.0)
+
+    $nwc = (& $exe --trim "$tmp\a.wav" 3 7 --cut-out --out "$tmp\noff_cutout.wav" | Select-Object -Last 1)
+    Check 'no-ffmpeg: native WAV --cut-out joins outer 6s cleanly' ($nwc -and (Test-Path $nwc) -and (Get-Item $nwc).Length -eq 44 + 6 * 44100 * 2)
 
     $fxErr = Join-Path $tmp 'fxerr.txt'
     $fxP = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --vol 1.5" -NoNewWindow -Wait -PassThru -RedirectStandardError $fxErr
