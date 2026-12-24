@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EasyCutter — Right-click. Trim File. Done.</title>
-<meta name="description" content="Right-click any audio or video file, pick Trim File, done. A 118 KB Windows tool with waveform zoom, live fades, volume boost, and GIF export.">
+<meta name="description" content="Right-click any audio or video file, pick Trim File, done. A 129 KB Windows tool with auto-trim silence, audio normalize, Discord 10 MB fit, GIF export, and frame grab.">
 <link rel="icon" href="icon.png">
 <style>
   :root {
@@ -496,7 +496,7 @@
 
 <main>
   <header class="hero">
-    <div class="ver-pill"><span class="dot"></span> <b>v1.3.0</b> · Windows 10 / 11 · 118 KB · Zero dependencies</div>
+    <div class="ver-pill"><span class="dot"></span> <b>v1.4.0</b> · Windows 10 / 11 · 129 KB · Zero dependencies</div>
     <h1>Right-click. <span>Trim File.</span> Done.</h1>
     <p class="lead">A calm, instant audio &amp; video trimmer built directly into your Windows right-click menu. No bloated editor, no installer, no account.</p>
 
@@ -509,7 +509,7 @@
     </div>
 
     <div class="trust">
-      <span>118 KB single .exe</span>
+      <span>129 KB single .exe</span>
       <span>·</span>
       <span>No admin needed</span>
       <span>·</span>
@@ -578,6 +578,7 @@
         <div class="pg-controls">
           <button class="pg-pill" id="pg-fade" type="button">Fade: Off</button>
           <button class="pg-pill" id="pg-vol" type="button">Export vol: 100%</button>
+          <button class="pg-pill" id="pg-autotrim" type="button">Auto-trim</button>
           <button class="pg-pill" id="pg-reset" type="button">Reset</button>
         </div>
       </div>
@@ -604,13 +605,13 @@
       </div>
       <div class="card">
         <div class="card-tag">Audio</div>
-        <h3>Export volume &amp; live fade preview</h3>
-        <p>Separate listening volume and Export volume (0% Mute to 200% Boost) with visual waveform scaling and live fade-in / fade-out curves you hear before saving.</p>
+        <h3>Normalize, volume &amp; live fades</h3>
+        <p>One-click <b>Norm</b> auto-levels quiet recordings (even on pure WAV without ffmpeg), plus Export vol (0%–200%), <b>Auto-trim silence</b> (<code>T</code>), and live fade preview.</p>
       </div>
       <div class="card">
         <div class="card-tag">Export</div>
-        <h3>Audio-only, Mute video &amp; GIF</h3>
-        <p>Turn any video clip into an MP3, a muted MP4, or a crisp palette-optimized GIF for Discord in one click — or convert audio between MP3, WAV, and M4A.</p>
+        <h3>Discord 10 MB fit, GIF &amp; Frame grab</h3>
+        <p>Shrink clips to fit under <b>10 MB / 25 MB</b> in one click, turn video into a crisp <b>GIF</b> or MP3, or press <code>G</code> to save the current video frame as a PNG.</p>
       </div>
       <div class="card">
         <div class="card-tag">Share</div>
@@ -619,8 +620,8 @@
       </div>
       <div class="card">
         <div class="card-tag">Engine</div>
-        <h3>Zero idle CPU, 118 KB single file</h3>
-        <p>Built on native Windows .NET 4.8 with zero external runtimes. Timers stop completely when paused, and closing mid-save still lets your export finish cleanly.</p>
+        <h3>Zero-alloc timeline, 129 KB single file</h3>
+        <p>Built on native Windows .NET 4.8 with cached waveform/ruler rendering, throttled video scrubbing, zero idle CPU, and background saves that finish even if you close the window.</p>
       </div>
     </div>
   </section>
@@ -632,8 +633,8 @@
       <div class="keys-card">
         <h3>Playback &amp; Timeline</h3>
         <div class="key-row"><span>Play / pause selection</span><kbd>Space</kbd></div>
-        <div class="key-row"><span>Nudge 0.1s (Shift = 1s)</span><kbd>← / →</kbd></div>
-        <div class="key-row"><span>Step 1 frame back / forward</span><kbd>, / .</kbd></div>
+        <div class="key-row"><span>Nudge 0.1s (Shift = 1s) · 1 frame</span><kbd>← / → · , / .</kbd></div>
+        <div class="key-row"><span>Jump to 0% – 90% of file</span><kbd>0 – 9</kbd></div>
         <div class="key-row"><span>Listening volume · Mute</span><kbd>↑ / ↓ · M</kbd></div>
         <div class="key-row"><span>Preview start · last 2 seconds</span><kbd>P · Shift+P</kbd></div>
         <div class="key-row"><span>Zoom · Pan timeline</span><kbd>Wheel · Shift+Wheel</kbd></div>
@@ -641,8 +642,8 @@
       <div class="keys-card">
         <h3>Trimming &amp; Export</h3>
         <div class="key-row"><span>Set start / end at playhead</span><kbd>I / O</kbd></div>
-        <div class="key-row"><span>Options · Fade · Loop</span><kbd>E · F · L</kbd></div>
-        <div class="key-row"><span>Snap handle to playhead</span><kbd>Double-click</kbd></div>
+        <div class="key-row"><span>Auto-trim · Normalize · 10/25MB</span><kbd>T · N · D</kbd></div>
+        <div class="key-row"><span>Options · Fade · Loop · Frame PNG</span><kbd>E · F · L · G</kbd></div>
         <div class="key-row"><span>Undo / Redo · Reset</span><kbd>Ctrl+Z / Y · R</kbd></div>
         <div class="key-row"><span>Save trim (Shift = Save as)</span><kbd>Enter / Ctrl+S</kbd></div>
         <div class="key-row"><span>Copy saved file · Open another</span><kbd>Ctrl+C · Ctrl+O</kbd></div>
@@ -668,7 +669,7 @@
         <h3>Power features auto-detected</h3>
         <p>Drop <code>ffmpeg.exe</code> next to <code>EasyCutter.exe</code> (or anywhere on PATH) to unlock extra formats and effects.</p>
         <div class="chips">
-          <span class="chip accent">GIF export</span><span class="chip accent">All-format vol &amp; fade</span><span class="chip accent">MP3 waveforms</span>
+          <span class="chip accent">Discord 10 MB fit</span><span class="chip accent">GIF export</span><span class="chip accent">Loudness Norm</span><span class="chip accent">All-format vol &amp; fade</span>
           <span class="chip">flac</span><span class="chip">ogg</span><span class="chip">opus</span>
         </div>
       </div>
@@ -695,7 +696,7 @@
   </section>
 
   <footer>
-    <span>EasyCutter v1.3.0 · Built for Windows 10 &amp; 11</span>
+    <span>EasyCutter v1.4.0 · Built for Windows 10 &amp; 11</span>
     <span><a href="https://github.com/sscoob/easycutter">GitHub</a> · <a href="https://github.com/sscoob/easycutter/releases">Releases</a> · MIT License</span>
   </footer>
 </main>
@@ -714,7 +715,7 @@
     tabOpt.setAttribute('aria-selected', String(opt));
     shotImg.src = opt ? 'screenshot-options.png' : 'screenshot.png';
     shotCap.textContent = opt
-      ? 'Options drawer (E): export volume (0–200%), live fade curves, output modes & GIF, loop, speed, and quick tools.'
+      ? 'Options drawer (E): export volume (0–200%), live fade curves, Norm, Discord 10 MB cap, Auto-trim, loop, speed, and quick tools.'
       : 'Default view: just Play, clickable timestamps, listening volume, Options, and Save trim.';
   }
   tabDef.addEventListener('click', function () { setTab(false); });
@@ -729,18 +730,21 @@
   var elDur = document.getElementById('pg-dur');
   var btnFade = document.getElementById('pg-fade');
   var btnVol = document.getElementById('pg-vol');
+  var btnAuto = document.getElementById('pg-autotrim');
   var btnReset = document.getElementById('pg-reset');
 
-  var dur = 14.03, start = 2.4, end = 9.8, pos = 5.25;
+  var dur = 14.03, start = 0.0, end = 14.03, pos = 5.25;
   var fadeSec = 0, volIdx = 1;
   var vols = [0, 1.0, 1.45, 0.5];
   var drag = 0; // 1 start, 2 end, 3 playhead
   var peaks = [];
   for (var i = 0; i < 140; i++) {
     var t = (i / 140) * dur;
+    if (t < 2.2 || t > 10.1) { peaks.push(0.03); continue; }
     var env = 0.22 + 0.56 * Math.abs(Math.sin(t * 0.95)) * Math.abs(Math.sin(t * 2.4 + 0.3)) + 0.2 * Math.abs(Math.sin(t * 4.7));
     peaks.push(Math.min(1, env));
   }
+  start = 2.4; end = 9.8;
 
   function fmt(s) {
     s = Math.max(0, s);
@@ -875,8 +879,20 @@
     btnVol.classList.toggle('on', v !== 1.0);
     draw();
   });
+  btnAuto.addEventListener('click', function () {
+    var first = -1, last = -1;
+    for (var i = 0; i < peaks.length; i++) {
+      if (peaks[i] >= 0.08) { if (first < 0) first = i; last = i; }
+    }
+    if (first >= 0) {
+      start = Math.max(0, (first / peaks.length) * dur - 0.1);
+      end = Math.min(dur, ((last + 1) / peaks.length) * dur + 0.1);
+      pos = Math.max(start, Math.min(end, pos));
+      updateReadout(); draw();
+    }
+  });
   btnReset.addEventListener('click', function () {
-    start = 2.4; end = 9.8; pos = 5.25; fadeSec = 0; volIdx = 1;
+    start = 0; end = dur; pos = 5.25; fadeSec = 0; volIdx = 1;
     btnFade.textContent = 'Fade: Off'; btnFade.classList.remove('on');
     btnVol.textContent = 'Export vol: 100%'; btnVol.classList.remove('on');
     updateReadout(); draw();

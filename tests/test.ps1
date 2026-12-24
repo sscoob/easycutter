@@ -125,6 +125,8 @@ function GetAudioMetrics($path) {
 
 $mk = @{
     'a.mp3'      = '-f lavfi -i sine=frequency=440:duration=10 -af volume=0.5 -c:a libmp3lame'
+    'quiet.mp3'  = '-f lavfi -i sine=frequency=440:duration=6 -af volume=0.08 -c:a libmp3lame'
+    'quiet.wav'  = '-f lavfi -i sine=frequency=440:duration=6 -af volume=0.08'
     'a.wav'      = '-f lavfi -i sine=frequency=440:duration=10 -af volume=0.5'
     'a.m4a'      = '-f lavfi -i sine=frequency=440:duration=10 -af volume=0.5 -c:a aac'
     'a.ogg'      = '-f lavfi -i sine=frequency=440:duration=10 -af volume=0.5 -c:a libvorbis'
@@ -149,6 +151,17 @@ Check 'waveform ffmpeg MP3 extracts 240 bins' ($mp3Peaks -ne $null -and $mp3Peak
 $p24 = $wfType.GetMethod('ExtractWav', $sbf).Invoke($null, @("$tmp\a24.wav", [Threading.CancellationToken]::None))
 $minP = 1.0; foreach ($v in $p24[5..234]) { if ($v -lt $minP) { $minP = $v } }
 Check ("waveform 24-bit stereo WAV is flat (min {0:0.00})" -f $minP) ($p24 -ne $null -and $minP -gt 0.9)
+
+# Auto-trim silence bounds detection
+$findBounds = $wfType.GetMethod('FindTrimBounds', $sbf)
+[single[]]$synth = New-Object 'single[]' 100
+for ($i = 20; $i -lt 70; $i++) { $synth[$i] = 0.8 }
+$bArgs = [object[]]@($synth, [double]10.0, [double]0.0, [double]0.0)
+$bOk = $findBounds.Invoke($null, $bArgs)
+Check ("auto-trim silence finds 2s-7s ({0:0.00}s-{1:0.00}s)" -f $bArgs[2], $bArgs[3]) ($bOk -and $bArgs[2] -gt 1.7 -and $bArgs[2] -lt 2.1 -and $bArgs[3] -gt 6.9 -and $bArgs[3] -lt 7.3)
+[single[]]$allSilent = New-Object 'single[]' 100
+$sArgs = [object[]]@($allSilent, [double]10.0, [double]0.0, [double]0.0)
+Check 'auto-trim returns false on all-silent waveform' (-not $findBounds.Invoke($null, $sArgs))
 
 # Pure C# native WAV trim with volume + fade
 $trimmerType = $asm.GetType('EasyCutter.Trimmer')
@@ -223,6 +236,29 @@ $gifErr = Join-Path $tmp 'giferr.txt'
 $gifBad = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 3 --format .gif" -NoNewWindow -Wait -PassThru -RedirectStandardError $gifErr
 Check 'audio --format .gif reports video track needed' ($gifBad.ExitCode -ne 0 -and (Get-Content $gifErr -Raw) -match 'video track')
 
+# Audio loudness normalize (--normalize via ffmpeg)
+$qMp3M = GetAudioMetrics "$tmp\quiet.mp3"
+$normMp3 = (& $exe --trim "$tmp\quiet.mp3" 0.5 4.5 --normalize --out "$tmp\norm.mp3" | Select-Object -Last 1)
+$nMp3M = GetAudioMetrics $normMp3
+Check ("--normalize boosts quiet mp3 RMS {0:0.000} > {1:0.000}" -f $nMp3M.Rms, $qMp3M.Rms) ([Math]::Abs($nMp3M.Dur - 4) -lt 0.15 -and $nMp3M.Rms -gt $qMp3M.Rms * 2.0)
+
+# Video size limit (--max-mb)
+$vCap = (& $exe --trim "$tmp\v.mp4" 0 5 --max-mb 0.5 --out "$tmp\capped.mp4" | Select-Object -Last 1)
+$capBytes = if ($vCap -and (Test-Path $vCap)) { (Get-Item $vCap).Length } else { 0 }
+Check ("video --max-mb 0.5 fits under cap ({0} KB)" -f [int]($capBytes / 1024)) ($capBytes -gt 5000 -and $capBytes -lt 600000)
+
+# Video frame grab (--frame -> valid PNG) + audio rejection
+$frOut = (& $exe --frame "$tmp\v.mp4" 1.5 --out "$tmp\grab.png" | Select-Object -Last 1)
+$pngOk = $false
+if ($frOut -and (Test-Path $frOut) -and (Get-Item $frOut).Length -gt 1000) {
+    $b4 = [IO.File]::ReadAllBytes($frOut)[0..3]
+    $pngOk = ($b4[0] -eq 0x89 -and $b4[1] -eq 0x50 -and $b4[2] -eq 0x4E -and $b4[3] -eq 0x47)
+}
+Check 'video --frame exports valid PNG' ($frOut -and $pngOk)
+$frErr = Join-Path $tmp 'frerr.txt'
+$frBad = Start-Process $exe -ArgumentList "--frame `"$tmp\a.mp3`" 1.0" -NoNewWindow -Wait -PassThru -RedirectStandardError $frErr
+Check 'audio --frame reports no video track' ($frBad.ExitCode -ne 0 -and (Get-Content $frErr -Raw) -match 'no video track')
+
 # Overwrite protection: --out equal to source must fail cleanly
 $owProc = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --out `"$tmp\a.mp3`"" -NoNewWindow -Wait -PassThru
 Check 'refuses overwriting source file in place' ($owProc.ExitCode -ne 0)
@@ -242,6 +278,12 @@ try {
 
     $nw = (& $exe --trim "$tmp\a.wav" 1 4 --vol 0.5 --fade 0.3 --out "$tmp\noff_fx.wav" | Select-Object -Last 1)
     Check 'no-ffmpeg: native WAV vol+fade works' ($nw -and (Test-Path $nw) -and (Get-Item $nw).Length -eq 44 + 3 * 44100 * 2)
+
+    $qWavM = $null
+    $env:PATH = $savedPath; $qWavM = GetAudioMetrics "$tmp\quiet.wav"; $env:PATH = (($savedPath -split ';') | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'ffmpeg.exe')) }) -join ';'
+    $nwn = (& $exe --trim "$tmp\quiet.wav" 1 4 --normalize --out "$tmp\noff_norm.wav" | Select-Object -Last 1)
+    $env:PATH = $savedPath; $mNwn = if ($nwn -and (Test-Path $nwn)) { GetAudioMetrics $nwn } else { @{ Rms = 0 } }; $env:PATH = (($savedPath -split ';') | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'ffmpeg.exe')) }) -join ';'
+    Check ("no-ffmpeg: native WAV --normalize boosts RMS {0:0.000} > {1:0.000}" -f $mNwn.Rms, $qWavM.Rms) ($nwn -and $mNwn.Rms -gt $qWavM.Rms * 5.0)
 
     $fxErr = Join-Path $tmp 'fxerr.txt'
     $fxP = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --vol 1.5" -NoNewWindow -Wait -PassThru -RedirectStandardError $fxErr
