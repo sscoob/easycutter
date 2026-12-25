@@ -65,6 +65,30 @@ Check 'scrollbar drags in natural direction' ((& $prop 'ViewStart') -gt 4.0)
 & $call 'ResetZoom' $null
 Check 'reset zoom restores 1x' ([Math]::Abs((& $prop 'Zoom') - 1.0) -lt 0.001 -and [Math]::Abs((& $prop 'ViewStart')) -lt 0.001)
 
+# Right-click quick snap moves closer handle
+& $f 'Start' | ForEach-Object { $_.SetValue($tl, 4.0) }
+& $f 'End' | ForEach-Object { $_.SetValue($tl, 8.0) }
+& $call 'RightSnap' @([double]112)
+Check 'right-click track snaps closer Start handle to 2s' ([Math]::Abs((& $get 'Start') - 2.0) -lt 0.001 -and [Math]::Abs((& $get 'End') - 8.0) -lt 0.001)
+& $call 'RightSnap' @([double]462)
+Check 'right-click track snaps closer End handle to 9s' ([Math]::Abs((& $get 'End') - 9.0) -lt 0.001 -and [Math]::Abs((& $get 'Start') - 2.0) -lt 0.001)
+
+# ---- 1b. CropOverlay (aspect presets + drag move + clamping) ----
+$co = [Activator]::CreateInstance($asm.GetType('EasyCutter.CropOverlay'))
+$co.GetType().GetField('VideoW').SetValue($co, 640)
+$co.GetType().GetField('VideoH').SetValue($co, 360)
+$co.Measure([Windows.Size]::new(640, 360)); $co.Arrange([Windows.Rect]::new(0, 0, 640, 360))
+$co.GetType().GetMethod('ApplyAspect', $bf).Invoke($co, @([double]1.0))
+$outArgs = [object[]]@([int]0, [int]0)
+$co.GetType().GetMethod('GetOutputPixels', $bf).Invoke($co, $outArgs)
+Check ("CropOverlay 1:1 on 640x360 -> {0}x{1}" -f $outArgs[0], $outArgs[1]) ($outArgs[0] -eq 360 -and $outArgs[1] -eq 360)
+$co.GetType().GetMethod('Press', $bf).Invoke($co, @([double]320, [double]180))
+$co.GetType().GetMethod('Move', $bf).Invoke($co, @([double]900, [double]180))
+$co.GetType().GetMethod('Release', $bf).Invoke($co, $null)
+$cxVal = [double]$co.GetType().GetField('CropX').GetValue($co)
+$cwVal = [double]$co.GetType().GetField('CropW').GetValue($co)
+Check 'CropOverlay drag clamps cleanly inside frame' ([Math]::Abs(($cxVal + $cwVal) - 1.0) -lt 0.001)
+
 # ---- 2. MiniSlider (snap, bounds, DragEnded) ----
 $sl = [Activator]::CreateInstance($asm.GetType('EasyCutter.MiniSlider'), @([double]114))
 $sl.GetType().GetField('Min').SetValue($sl, 0.0)
@@ -293,6 +317,49 @@ if ($rotProbe -and (Test-Path $rotProbe)) {
 }
 Check 'video --rotate 90 produces 360x640 mp4' $rotVidOk
 
+# Filmstrip extraction test (fast single-pass ffmpeg hstack -> 1120x64 frozen BitmapImage)
+$fsType = $asm.GetType('EasyCutter.Filmstrip')
+$fsImg = $fsType.GetMethod('Extract', $sbf).Invoke($null, @("$tmp\v.mp4", [double]10.0, [int]0, [Threading.CancellationToken]::None))
+Check 'filmstrip extracts frozen 1120x64 video strip' ($fsImg -ne $null -and $fsImg.IsFrozen -and $fsImg.PixelWidth -eq 1120 -and $fsImg.PixelHeight -eq 64)
+
+function GetPngDims($path) {
+    if (-not $path -or -not (Test-Path $path)) { return @(0, 0) }
+    $b = [IO.File]::ReadAllBytes($path)
+    if ($b.Length -lt 24) { return @(0, 0) }
+    $w = ([int]$b[16] -shl 24) -bor ([int]$b[17] -shl 16) -bor ([int]$b[18] -shl 8) -bor ([int]$b[19])
+    $h = ([int]$b[20] -shl 24) -bor ([int]$b[21] -shl 16) -bor ([int]$b[22] -shl 8) -bor ([int]$b[23])
+    return @($w, $h)
+}
+
+# Video crop (--crop 0.25,0.25,0.5,0.5 on 640x360 -> 320x180)
+$cropVid = (& $exe --trim "$tmp\v.mp4" 1 3 --crop 0.25,0.25,0.5,0.5 --out "$tmp\crop.mp4" | Select-Object -Last 1)
+$cropProbe = & $exe --frame "$cropVid" 0.5 --out "$tmp\crop_check.png" | Select-Object -Last 1
+$cd = GetPngDims $cropProbe
+Check ("video --crop produces 320x180 mp4 ({0}x{1})" -f $cd[0], $cd[1]) ($cd[0] -eq 320 -and $cd[1] -eq 180)
+
+# Rotate + Crop combo on frame (--rotate 90 -> 360x640, then crop top half -> 360x320)
+$rcFrame = (& $exe --frame "$tmp\v.mp4" 1.0 --rotate 90 --crop 0,0,1,0.5 --out "$tmp\rc_frame.png" | Select-Object -Last 1)
+$rcd = GetPngDims $rcFrame
+Check ("frame --rotate 90 --crop -> 360x320 PNG ({0}x{1})" -f $rcd[0], $rcd[1]) ($rcd[0] -eq 360 -and $rcd[1] -eq 320)
+
+# Cropped GIF export
+$cropGif = (& $exe --trim "$tmp\v.mp4" 1 2.5 --crop 0.25,0,0.5,1 --format .gif --out "$tmp\crop.gif" | Select-Object -Last 1)
+$cGifOk = $cropGif -and (Test-Path $cropGif) -and ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($cropGif)[0..5]) -eq 'GIF89a')
+Check 'video --crop --format .gif exports valid GIF89a' $cGifOk
+
+# Export speed tests (2x audio, 0.5x video, and cut-out + 2x combo)
+$spFast = (& $exe --trim "$tmp\a.mp3" 1 5 --speed 2.0 --out "$tmp\speed2x.mp3" | Select-Object -Last 1)
+$mSpF = if ($spFast -and (Test-Path $spFast)) { GetAudioMetrics $spFast } else { @{ Dur = 0 } }
+Check ("--speed 2.0 mp3 4s -> {0:0.00}s" -f $mSpF.Dur) ([Math]::Abs($mSpF.Dur - 2.0) -lt 0.2)
+
+$spSlow = (& $exe --trim "$tmp\v.mp4" 1 3 --speed 0.5 --out "$tmp\speed05x.mp4" | Select-Object -Last 1)
+$mSpS = if ($spSlow -and (Test-Path $spSlow)) { GetAudioMetrics $spSlow } else { @{ Dur = 0 } }
+Check ("--speed 0.5 mp4 2s -> {0:0.00}s" -f $mSpS.Dur) ([Math]::Abs($mSpS.Dur - 4.0) -lt 0.25)
+
+$spCut = (& $exe --trim "$tmp\a.mp3" 3 7 --cut-out --speed 2.0 --out "$tmp\cut_speed2x.mp3" | Select-Object -Last 1)
+$mSpC = if ($spCut -and (Test-Path $spCut)) { GetAudioMetrics $spCut } else { @{ Dur = 0 } }
+Check ("--cut-out --speed 2.0 mp3 6s kept -> {0:0.00}s" -f $mSpC.Dur) ([Math]::Abs($mSpC.Dur - 3.0) -lt 0.25)
+
 # Overwrite protection: --out equal to source must fail cleanly
 $owProc = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --out `"$tmp\a.mp3`"" -NoNewWindow -Wait -PassThru
 Check 'refuses overwriting source file in place' ($owProc.ExitCode -ne 0)
@@ -325,6 +392,14 @@ try {
     $fxErr = Join-Path $tmp 'fxerr.txt'
     $fxP = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --vol 1.5" -NoNewWindow -Wait -PassThru -RedirectStandardError $fxErr
     Check 'no-ffmpeg: mp3 volume gives clear ffmpeg-needed error' ($fxP.ExitCode -ne 0 -and (Get-Content $fxErr -Raw) -match 'need ffmpeg')
+
+    $crErr = Join-Path $tmp 'crerr.txt'
+    $crP = Start-Process $exe -ArgumentList "--trim `"$tmp\v.mp4`" 1 4 --crop 0.1,0.1,0.8,0.8" -NoNewWindow -Wait -PassThru -RedirectStandardError $crErr
+    Check 'no-ffmpeg: crop gives clear ffmpeg-needed error' ($crP.ExitCode -ne 0 -and (Get-Content $crErr -Raw) -match 'ffmpeg')
+
+    $spErr = Join-Path $tmp 'sperr.txt'
+    $spP = Start-Process $exe -ArgumentList "--trim `"$tmp\a.wav`" 1 4 --speed 1.5" -NoNewWindow -Wait -PassThru -RedirectStandardError $spErr
+    Check 'no-ffmpeg: speed gives clear ffmpeg-needed error' ($spP.ExitCode -ne 0 -and (Get-Content $spErr -Raw) -match 'ffmpeg')
 
     $ao = (& $exe --trim "$tmp\v.mp4" 1 4 --audio-only | Select-Object -Last 1)
     $env:PATH = $savedPath; $mAo = if ($ao -and (Test-Path $ao)) { GetAudioMetrics $ao } else { @{ Dur = 0 } }

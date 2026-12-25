@@ -3,54 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0b0b">
 <title>EasyCutter — Right-click. Trim File. Done.</title>
-<meta name="description" content="Right-click any audio or video file, pick Trim File, done. A 138 KB Windows tool with cut-out middle, video rotate, auto-trim silence, audio normalize, Discord 10 MB fit, GIF export, and frame grab.">
+<meta name="description" content="Right-click any audio or video file, pick Trim File, done. A 163 KB Windows tool with video filmstrip timeline, interactive crop, rotate, speed export, cut-out middle, studio visualizer, Discord 10 MB fit, and GIF export.">
+<meta property="og:title" content="EasyCutter — Right-click. Trim File. Done.">
+<meta property="og:description" content="A 163 KB single-file Windows audio & video trimmer built right into your right-click menu. Zero installer, zero bloat.">
+<meta property="og:image" content="screenshot-video.png">
 <link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #0b0b0b;
-    --surface: #131313;
-    --panel: #1b1b1b;
-    --panel-hover: #252525;
+    --surface: #121212;
+    --panel: #1a1a1a;
+    --panel-hover: #242424;
     --fg: #ffffff;
-    --muted: #8e8e8e;
-    --subtle: #575757;
-    --line: #242424;
-    --line-soft: #1c1c1c;
+    --fg-soft: #d4d4d4;
+    --muted: #989898;
+    --subtle: #787878;
+    --line: #262626;
+    --line-soft: #1b1b1b;
     --accent: #ffcc00;
     --accent-hover: #ffd838;
-    --accent-dim: rgba(255, 204, 0, 0.16);
+    --accent-dim: rgba(255, 204, 0, 0.14);
     --accent-border: rgba(255, 204, 0, 0.42);
-    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+    --display: "Sora", "Segoe UI", system-ui, sans-serif;
+    --sans: "DM Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --ease: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   * { box-sizing: border-box; margin: 0; }
-  html { scroll-behavior: smooth; }
+  html {
+    scroll-behavior: smooth;
+    color-scheme: dark;
+    scrollbar-color: #303030 #0b0b0b;
+    scrollbar-width: thin;
+  }
   body {
     background: var(--bg);
     color: var(--fg);
     font: 16px/1.6 var(--sans);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
     overflow-x: hidden;
   }
 
-  a { color: inherit; text-decoration: none; }
+  ::selection { background: var(--accent); color: #0b0b0b; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: #2c2c2c; border-radius: 999px; border: 2px solid var(--bg); }
+  ::-webkit-scrollbar-thumb:hover { background: #444; }
 
-  /* Sticky Nav */
+  a { color: inherit; text-decoration: none; }
+  a:focus-visible, button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 12px;
+    z-index: 100;
+    background: var(--accent);
+    color: #0b0b0b;
+    font-weight: 700;
+    padding: 10px 16px;
+    border-radius: 8px;
+  }
+  .skip-link:focus { left: 16px; }
+
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Sticky Navigation */
   .nav {
     position: sticky;
     top: 0;
     z-index: 40;
-    background: rgba(11, 11, 11, 0.82);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    background: rgba(11, 11, 11, 0.86);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--line-soft);
   }
   .nav-inner {
-    max-width: 980px;
+    max-width: 1040px;
     margin: 0 auto;
-    padding: 12px 20px;
+    padding: 12px 24px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -60,76 +102,87 @@
     display: inline-flex;
     align-items: center;
     gap: 10px;
+    font-family: var(--display);
     font-weight: 700;
-    font-size: 16px;
-    letter-spacing: -0.01em;
+    font-size: 16.5px;
+    letter-spacing: -0.02em;
   }
-  .brand img { width: 26px; height: 26px; border-radius: 6px; }
-  .nav-links { display: flex; align-items: center; gap: 22px; color: var(--muted); font-size: 14px; }
-  .nav-links a:hover { color: var(--fg); }
-  .nav-cta {
+  .brand img { width: 26px; height: 26px; border-radius: 6px; display: block; }
+  .nav-links { display: flex; align-items: center; gap: 24px; color: var(--muted); font-size: 14px; font-weight: 500; }
+  .nav-links a:not(.nav-cta) { transition: color .16s ease; }
+  .nav-links a:not(.nav-cta):hover { color: var(--fg); }
+  .nav-links a.nav-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     background: var(--accent);
-    color: #000;
+    color: #0b0b0b;
     font-weight: 700;
     font-size: 13.5px;
-    padding: 7px 14px;
+    padding: 9px 15px;
     border-radius: 8px;
-    transition: background .15s ease, transform .1s ease;
+    min-height: 38px;
+    transition: background .15s ease, transform .12s var(--ease);
   }
-  .nav-cta:hover { background: var(--accent-hover); color: #000; }
+  .nav-links a.nav-cta:hover { background: var(--accent-hover); color: #0b0b0b; transform: translateY(-1px); }
+  .nav-links a.nav-cta:active { transform: translateY(0); color: #0b0b0b; }
 
-  main { max-width: 980px; margin: 0 auto; padding: 0 20px 80px; }
+  main { padding-bottom: 96px; }
 
   /* Hero */
   .hero {
+    padding: 76px 0 36px;
     text-align: center;
-    padding: 72px 0 44px;
     position: relative;
   }
   .hero::before {
     content: "";
     position: absolute;
-    top: -40px;
+    top: -36px;
     left: 50%;
     transform: translateX(-50%);
-    width: min(680px, 95vw);
-    height: 280px;
-    background: radial-gradient(ellipse at center, rgba(255, 204, 0, 0.11), transparent 70%);
+    width: min(760px, 96vw);
+    height: 320px;
+    background: radial-gradient(ellipse at 50% 35%, rgba(255, 204, 0, 0.10), transparent 68%);
     pointer-events: none;
     z-index: -1;
   }
-  .ver-pill {
+  .release-tag {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: 999px;
-    padding: 5px 13px;
-    font-size: 12.5px;
+    padding: 6px 14px;
+    font-size: 13px;
     color: var(--muted);
-    margin-bottom: 22px;
+    margin-bottom: 24px;
   }
-  .ver-pill b { color: var(--accent); font-weight: 600; }
-  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; }
+  .release-tag b { color: var(--accent); font-weight: 600; font-family: var(--mono); font-size: 12.5px; }
+  .release-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 
   h1 {
-    font-size: clamp(40px, 7.2vw, 66px);
-    font-weight: 800;
+    font-family: var(--display);
+    font-size: clamp(42px, 7.2vw, 72px);
+    font-weight: 700;
     letter-spacing: -0.035em;
-    line-height: 1.06;
+    line-height: 1.03;
+    text-wrap: balance;
   }
   h1 span { color: var(--accent); }
+
   .lead {
-    max-width: 560px;
-    margin: 18px auto 0;
+    max-width: 580px;
+    margin: 20px auto 0;
     color: var(--muted);
-    font-size: clamp(16px, 2.2vw, 19px);
-    line-height: 1.55;
+    font-size: clamp(16px, 2vw, 18.5px);
+    line-height: 1.58;
+    text-wrap: pretty;
   }
 
   .actions {
-    margin-top: 30px;
+    margin-top: 32px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -139,61 +192,71 @@
   .btn-primary {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 9px;
     background: var(--accent);
-    color: #000;
+    color: #0b0b0b;
     font-weight: 700;
-    font-size: 16px;
-    padding: 13px 26px;
+    font-size: 15.5px;
+    padding: 14px 26px;
+    min-height: 48px;
     border-radius: 10px;
-    transition: background .15s ease, transform .1s ease;
+    transition: background .15s ease, transform .14s var(--ease);
   }
-  .btn-primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
-  .btn-primary:active { transform: translateY(0); }
+  .btn-primary:hover { background: var(--accent-hover); color: #0b0b0b; transform: translateY(-1.5px); }
+  .btn-primary:active { transform: translateY(0); color: #0b0b0b; }
+
   .btn-ghost {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 8px;
     background: var(--surface);
     color: var(--fg);
     border: 1px solid var(--line);
     font-weight: 600;
     font-size: 15px;
-    padding: 12px 20px;
+    padding: 13px 22px;
+    min-height: 48px;
     border-radius: 10px;
-    transition: border-color .15s ease, background .15s ease;
+    transition: border-color .15s ease, background .15s ease, transform .14s var(--ease);
   }
-  .btn-ghost:hover { background: var(--panel); border-color: #3a3a3a; }
+  .btn-ghost:hover { background: var(--panel); border-color: #3c3c3c; transform: translateY(-1px); }
+  .btn-ghost:active { transform: translateY(0); }
 
-  .trust {
-    margin-top: 16px;
-    color: var(--subtle);
-    font-size: 13px;
+  .facts {
+    margin-top: 20px;
+    color: var(--muted);
+    font-size: 13.5px;
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 8px 16px;
+    gap: 8px 18px;
   }
+  .facts span { display: inline-flex; align-items: center; gap: 6px; }
+  .facts .sep { color: var(--subtle); }
 
-  /* Showcase Window */
-  .showcase { margin-top: 44px; }
+  /* Real App Showcase */
+  .showcase { margin-top: 48px; }
+  .tabs-wrap { text-align: center; margin-bottom: 16px; }
   .tabs {
     display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: center;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 11px;
     padding: 4px;
     gap: 4px;
-    margin: 0 auto 16px;
   }
-  .tabs-wrap { text-align: center; }
   .tab {
     background: transparent;
     border: 0;
     color: var(--muted);
-    font: 600 13px var(--sans);
-    padding: 7px 14px;
-    border-radius: 7px;
+    font: 600 13.5px var(--sans);
+    padding: 9px 16px;
+    min-height: 38px;
+    border-radius: 8px;
     cursor: pointer;
     transition: background .15s ease, color .15s ease;
   }
@@ -205,87 +268,175 @@
     border: 1px solid var(--line);
     border-radius: 14px;
     overflow: hidden;
-    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+    box-shadow: 0 32px 84px rgba(0, 0, 0, 0.72);
   }
   .window-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 9px 14px;
-    background: #111;
+    padding: 10px 15px;
+    background: #111111;
     border-bottom: 1px solid var(--line-soft);
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--muted);
   }
-  .win-title { display: flex; align-items: center; gap: 8px; }
+  .win-title { display: flex; align-items: center; gap: 8px; font-weight: 500; }
   .win-title img { width: 15px; height: 15px; border-radius: 3px; }
-  .win-dots { display: flex; gap: 8px; color: var(--subtle); font-size: 11px; letter-spacing: 3px; }
-  .window-frame img.shot { width: 100%; display: block; }
-  .shot-caption {
-    text-align: center;
-    color: var(--muted);
-    font-size: 13px;
-    margin-top: 12px;
+  .win-controls { display: flex; align-items: center; gap: 12px; color: var(--subtle); }
+  .shot-stage { position: relative; background: #0b0b0b; }
+  .window-frame img.shot {
+    width: 100%;
+    display: block;
+    transition: opacity .22s var(--ease);
   }
 
-  /* Section Headings */
-  section { margin-top: 84px; }
-  .eyebrow {
-    color: var(--accent);
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-  }
+  /* Section Spacing & Typography (no eyebrows/kickers) */
+  section { margin-top: 108px; }
   h2 {
-    font-size: clamp(24px, 3.6vw, 32px);
-    font-weight: 750;
-    letter-spacing: -0.025em;
-    margin-top: 6px;
+    font-family: var(--display);
+    font-size: clamp(28px, 4vw, 38px);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.12;
+    text-wrap: balance;
   }
-  .section-sub { color: var(--muted); margin-top: 6px; max-width: 560px; font-size: 15.5px; }
+  .section-lead {
+    color: var(--muted);
+    margin-top: 10px;
+    max-width: 60ch;
+    font-size: 16px;
+    line-height: 1.6;
+  }
 
-  /* Interactive Mini Timeline Playground */
-  .playground {
-    margin-top: 24px;
+  /* Interactive Web Audio Studio Playground */
+  .studio {
+    margin-top: 28px;
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 14px;
+    border-radius: 16px;
     padding: 20px;
   }
-  .pg-top {
+  .studio-stage {
+    position: relative;
+    height: 168px;
+    border-radius: 11px;
+    border: 1px solid var(--line-soft);
+    background: linear-gradient(180deg, #121212 0%, #090909 100%);
+    overflow: hidden;
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    justify-content: center;
     margin-bottom: 14px;
+    user-select: none;
   }
-  .pg-times {
-    font-family: var(--mono);
-    font-size: 14px;
+  .studio-stage.video-mode { background: #080808; }
+  .stage-mode-switch {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 4;
+    display: inline-flex;
+    background: rgba(16, 16, 16, 0.88);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .mode-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: 600 12px var(--sans);
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .mode-btn.active { background: var(--accent-dim); color: var(--accent); }
+  .stage-badge-left {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 4;
+    background: rgba(16, 16, 16, 0.88);
+    border: 1px solid var(--line-soft);
+    border-radius: 6px;
+    padding: 4px 9px;
+    font: 500 11.5px var(--mono);
+    color: var(--muted);
+  }
+  .stage-audio-ui {
     display: flex;
+    flex-direction: column;
     align-items: center;
     gap: 8px;
+    width: 100%;
+    padding: 0 20px;
   }
-  .pg-times .dur { color: var(--accent); font-weight: 700; margin-left: 4px; }
-  .pg-times .arrow { color: var(--subtle); }
-  .pg-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .pg-pill {
-    background: var(--panel);
+  .stage-title-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-weight: 600;
+    font-size: 16.5px;
+  }
+  .ext-chip {
+    background: var(--accent-dim);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
+    font: 700 11.5px var(--mono);
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+  .stage-meta {
+    font: 500 12.5px var(--mono);
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .stage-meta strong { color: var(--fg); font-weight: 600; }
+  .viz-canvas { width: min(360px, 90%); height: 42px; display: block; margin-top: 4px; }
+
+  .stage-video-ui {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+  .studio-stage.video-mode .stage-audio-ui { display: none; }
+  .studio-stage.video-mode .stage-video-ui { display: flex; }
+  .vid-canvas { width: 100%; height: 100%; display: block; }
+  .crop-pills {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(14, 14, 14, 0.9);
     border: 1px solid var(--line);
-    color: var(--fg);
-    border-radius: 7px;
-    padding: 5px 11px;
-    font: 600 12.5px var(--sans);
+    border-radius: 8px;
+    padding: 4px 6px;
+  }
+  .crop-chip {
+    border: 1px solid transparent;
+    background: var(--panel);
+    color: var(--fg-soft);
+    font: 600 11.5px var(--mono);
+    padding: 4px 9px;
+    border-radius: 6px;
     cursor: pointer;
   }
-  .pg-pill:hover { background: var(--panel-hover); }
-  .pg-pill.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+  .crop-chip.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
 
   .pg-track {
     position: relative;
-    height: 76px;
+    height: 82px;
     background: #171717;
     border: 1px solid var(--line-soft);
     border-radius: 9px;
@@ -295,98 +446,269 @@
     cursor: pointer;
   }
   .pg-canvas { width: 100%; height: 100%; display: block; }
-  .pg-hint { color: var(--subtle); font-size: 12.5px; margin-top: 10px; }
 
-  /* 3 Steps */
-  .steps {
-    list-style: none;
-    padding: 0;
-    margin-top: 24px;
-    display: grid;
-    gap: 14px;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  .pg-bar {
+    margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
   }
-  .steps li {
-    background: var(--surface);
+  .pg-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .pg-play {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 36px;
+    background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 13px;
-    padding: 22px;
+    border-radius: 8px;
+    color: var(--fg);
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
   }
-  .step-num {
+  .pg-play:hover { background: var(--panel-hover); border-color: #3d3d3d; }
+  .pg-play.playing { background: var(--accent); border-color: var(--accent); color: #0b0b0b; }
+
+  .pg-times {
+    font-family: var(--mono);
+    font-size: 13.5px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pg-times .arrow { color: var(--subtle); }
+  .pg-times .dur { color: var(--accent); font-weight: 600; margin-left: 4px; }
+
+  .pg-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .pg-pill {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    color: var(--fg-soft);
+    border-radius: 8px;
+    padding: 7px 12px;
+    min-height: 36px;
+    font: 600 12.5px var(--sans);
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+  }
+  .pg-pill:hover { background: var(--panel-hover); color: var(--fg); }
+  .pg-pill.on { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+
+  .pg-foot {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line-soft);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .pg-zoom-tag { font-family: var(--mono); color: var(--accent); font-size: 12px; }
+
+  /* 3-Step Workflow Rail (architectural dividers, no redundant cards) */
+  .workflow {
+    margin-top: 32px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .wf-step {
+    padding: 28px 26px;
+    border-right: 1px solid var(--line-soft);
+  }
+  .wf-step:last-child { border-right: 0; }
+  .wf-idx {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: 7px;
     background: var(--accent-dim);
     border: 1px solid var(--accent-border);
     color: var(--accent);
-    font-weight: 700;
-    font-size: 13.5px;
-    margin-bottom: 12px;
+    font: 700 13px var(--mono);
+    margin-bottom: 14px;
   }
-  .steps h3 { font-size: 16.5px; font-weight: 700; margin-bottom: 6px; }
-  .steps p { color: var(--muted); font-size: 14.5px; }
+  .wf-step h3 { font-family: var(--display); font-size: 19px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 8px; }
+  .wf-step p { color: var(--muted); font-size: 14.8px; line-height: 1.58; }
 
-  /* Features Grid */
-  .features {
-    margin-top: 24px;
+  /* Asymmetric Editorial Bento (varied spans + real geometric schematics) */
+  .bento {
+    margin-top: 32px;
     display: grid;
-    gap: 14px;
-    grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+    grid-template-columns: repeat(12, 1fr);
+    gap: 16px;
   }
-  .card {
+  .tile {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 13px;
-    padding: 20px 22px;
-    transition: border-color .15s ease;
+    border-radius: 14px;
+    padding: 26px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 20px;
+    transition: border-color .18s ease, transform .18s var(--ease);
   }
-  .card:hover { border-color: #363636; }
-  .card-tag {
-    display: inline-block;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+  .tile:hover { border-color: #3a3a3a; transform: translateY(-2px); }
+  .span-7 { grid-column: span 7; }
+  .span-5 { grid-column: span 5; }
+  .span-4 { grid-column: span 4; }
+  .tile-head { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
+  .tile-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     color: var(--accent);
-    margin-bottom: 8px;
+    flex-shrink: 0;
   }
-  .card h3 { font-size: 16.5px; font-weight: 700; margin-bottom: 6px; }
-  .card p { color: var(--muted); font-size: 14.2px; }
+  .tile h3 { font-family: var(--display); font-size: 19.5px; font-weight: 700; letter-spacing: -0.02em; }
+  .tile p { color: var(--muted); font-size: 14.8px; line-height: 1.58; }
+
+  /* Crisp geometric diagrams inside wide tiles */
+  .schematic {
+    background: #0d0d0d;
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .sch-film {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 4px;
+    position: relative;
+    padding: 6px;
+    border-radius: 7px;
+    background: #141414;
+    border: 1px solid var(--line);
+  }
+  .sch-frame {
+    height: 38px;
+    border-radius: 4px;
+    background: linear-gradient(135deg, #222 0%, #3a3016 55%, #191919 100%);
+    opacity: 0.32;
+  }
+  .sch-frame.in { opacity: 1; background: linear-gradient(135deg, #272216 0%, #b38610 55%, #2b2412 100%); }
+  .sch-sel-box {
+    position: absolute;
+    left: 17%;
+    right: 17%;
+    top: 2px;
+    bottom: 2px;
+    border: 2px solid var(--accent);
+    border-radius: 5px;
+    pointer-events: none;
+  }
+
+  .sch-ratios {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ratio-box {
+    border: 1.5px solid var(--line);
+    background: #161616;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: 600 11px var(--mono);
+    color: var(--muted);
+  }
+  .ratio-box.hot { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
+
+  .sch-cut {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font: 600 11.5px var(--mono);
+  }
+  .seg-keep {
+    flex: 1;
+    height: 28px;
+    border-radius: 6px;
+    background: var(--accent-dim);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .seg-drop {
+    flex: 1.1;
+    height: 28px;
+    border-radius: 6px;
+    background: #151515;
+    border: 1px dashed #3d3d3d;
+    color: #9e9e9e;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: line-through;
+  }
+
+  .sch-cap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .cap-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font: 500 12px var(--mono);
+    color: var(--muted);
+  }
+  .cap-row strong { color: var(--accent); }
+  .cap-bar { height: 7px; background: #1a1a1a; border-radius: 999px; overflow: hidden; }
+  .cap-fill { height: 100%; border-radius: 999px; background: #3b3b3b; }
+  .cap-fill.gold { background: var(--accent); width: 22%; }
 
   /* Shortcuts */
   .keys-grid {
-    margin-top: 24px;
+    margin-top: 28px;
     display: grid;
-    gap: 14px;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    grid-template-columns: repeat(2, 1fr);
   }
   .keys-card {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 13px;
-    padding: 20px 22px;
+    border-radius: 14px;
+    padding: 22px 24px;
   }
   .keys-card h3 {
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
+    font-family: var(--display);
+    font-size: 16px;
+    font-weight: 700;
     margin-bottom: 12px;
+    color: var(--fg);
   }
   .key-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 7px 0;
+    gap: 14px;
+    padding: 9px 0;
     border-bottom: 1px solid var(--line-soft);
-    font-size: 14px;
+    font-size: 14.2px;
   }
   .key-row:last-child { border-bottom: 0; }
-  .key-row span { color: #d4d4d4; }
+  .key-row span { color: var(--fg-soft); }
   kbd {
     font-family: var(--mono);
     font-size: 12px;
@@ -395,25 +717,33 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 6px;
-    padding: 2px 8px;
+    padding: 3px 8px;
     white-space: nowrap;
   }
 
   /* Formats */
-  .format-groups {
-    margin-top: 22px;
+  .format-split {
+    margin-top: 28px;
     display: grid;
-    gap: 14px;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 16px;
+    grid-template-columns: repeat(2, 1fr);
   }
-  .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+  .fmt-box {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 24px;
+  }
+  .fmt-box h3 { font-family: var(--display); font-size: 19px; font-weight: 700; margin-bottom: 8px; }
+  .fmt-box p { color: var(--muted); font-size: 14.6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 16px; }
   .chip {
     font-family: var(--mono);
     font-size: 12.5px;
     background: var(--panel);
     border: 1px solid var(--line);
-    color: #e4e4e4;
-    padding: 4px 10px;
+    color: var(--fg-soft);
+    padding: 5px 10px;
     border-radius: 7px;
   }
   .chip.accent {
@@ -423,40 +753,55 @@
   }
 
   /* FAQ */
-  .faq { margin-top: 22px; display: grid; gap: 10px; }
+  .faq { margin-top: 28px; border-top: 1px solid var(--line); }
   details {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 15px 18px;
+    border-bottom: 1px solid var(--line);
+    padding: 18px 0;
   }
   summary {
     cursor: pointer;
+    font-family: var(--display);
     font-weight: 600;
-    font-size: 15px;
+    font-size: 16.5px;
     list-style: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 16px;
+    min-height: 28px;
   }
   summary::-webkit-details-marker { display: none; }
-  summary::after { content: "+"; color: var(--accent); font-size: 18px; font-weight: 400; }
+  summary::after { content: "+"; color: var(--accent); font: 400 20px var(--mono); flex-shrink: 0; }
   details[open] summary::after { content: "−"; }
-  details p { color: var(--muted); font-size: 14.5px; margin-top: 10px; }
+  details p { color: var(--muted); font-size: 15px; margin-top: 12px; max-width: 68ch; line-height: 1.62; }
   code {
     font-family: var(--mono);
     font-size: 13.5px;
     background: var(--panel);
+    border: 1px solid var(--line-soft);
     padding: 2px 6px;
     border-radius: 5px;
     color: #f0f0f0;
   }
   details a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 
+  /* Closing CTA band */
+  .close-cta {
+    margin-top: 100px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 44px 28px;
+    text-align: center;
+  }
+  .close-cta h2 { font-size: clamp(26px, 4vw, 36px); }
+  .close-cta p { color: var(--muted); margin: 10px auto 0; max-width: 48ch; }
+  .close-cta .actions { margin-top: 24px; }
+
   /* Footer */
   footer {
-    margin-top: 84px;
-    padding-top: 28px;
+    margin-top: 72px;
+    padding-top: 26px;
     border-top: 1px solid var(--line-soft);
     display: flex;
     flex-wrap: wrap;
@@ -466,26 +811,51 @@
     color: var(--muted);
     font-size: 13.5px;
   }
-  footer a:hover { color: var(--fg); }
+  footer a { text-underline-offset: 3px; }
+  footer a:hover { color: var(--fg); text-decoration: underline; }
 
+  @media (max-width: 860px) {
+    .workflow { grid-template-columns: 1fr; }
+    .wf-step, .wf-step:last-child {
+      padding: 22px 12px;
+      border-right: 0;
+      border-bottom: 1px solid var(--line-soft);
+    }
+    .wf-step:last-child { border-bottom: 0; }
+    .span-7, .span-5, .span-4 { grid-column: span 12; }
+    .keys-grid, .format-split { grid-template-columns: 1fr; }
+  }
   @media (max-width: 640px) {
+    .wrap { padding: 0 16px; }
+    .nav-inner { padding: 11px 16px; }
     .nav-links a.hide-sm { display: none; }
-    .hero { padding-top: 48px; }
-    .pg-track { height: 68px; }
+    .hero { padding-top: 52px; }
+    .actions { flex-direction: column; width: 100%; }
+    .btn-primary, .btn-ghost { width: 100%; }
+    .studio { padding: 14px; }
+    .studio-stage { height: 186px; padding-top: 40px; }
+    .stage-title-row { font-size: 15px; }
+    .pg-track { height: 72px; }
+    .tab { flex: 1 1 auto; padding: 9px 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
   }
 </style>
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 
-<nav class="nav">
+<nav class="nav" aria-label="Primary">
   <div class="nav-inner">
     <a class="brand" href="#">
       <img src="icon.png" alt="">
       <span>EasyCutter</span>
     </a>
     <div class="nav-links">
+      <a class="hide-sm" href="#try">Try live</a>
       <a class="hide-sm" href="#how">How it works</a>
-      <a class="hide-sm" href="#try">Try it</a>
       <a class="hide-sm" href="#features">Features</a>
       <a class="hide-sm" href="#keys">Keys</a>
       <a class="hide-sm" href="https://github.com/sscoob/easycutter">GitHub</a>
@@ -494,141 +864,278 @@
   </div>
 </nav>
 
-<main>
+<main id="main" class="wrap">
   <header class="hero">
-    <div class="ver-pill"><span class="dot"></span> <b>v1.5.0</b> · Windows 10 / 11 · 138 KB · Zero dependencies</div>
+    <div class="release-tag"><span class="release-dot" aria-hidden="true"></span><b>v1.6.0</b><span class="num">163 KB · Windows 10 &amp; 11</span></div>
     <h1>Right-click. <span>Trim File.</span> Done.</h1>
-    <p class="lead">A calm, instant audio &amp; video trimmer built directly into your Windows right-click menu. No bloated editor, no installer, no account.</p>
+    <p class="lead">An instant audio and video trimmer built right into your Windows right-click menu. Filmstrip timeline, live video crop, cut-out middle, speed export, and drag straight into Discord.</p>
 
     <div class="actions">
       <a class="btn-primary" href="https://github.com/sscoob/easycutter/releases/latest/download/EasyCutter.exe">
-        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8.2m0 0L4.7 6.9M8 10.2l3.3-3.3M2.5 13h11" stroke="#000" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8.2m0 0L4.7 6.9M8 10.2l3.3-3.3M2.5 13h11" stroke="#0b0b0b" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Download EasyCutter.exe
       </a>
       <a class="btn-ghost" href="https://github.com/sscoob/easycutter">View source on GitHub</a>
     </div>
 
-    <div class="trust">
-      <span>138 KB single .exe</span>
-      <span>·</span>
-      <span>No admin needed</span>
-      <span>·</span>
+    <div class="facts num">
+      <span>163 KB single .exe</span>
+      <span class="sep" aria-hidden="true">·</span>
+      <span>No admin prompt</span>
+      <span class="sep" aria-hidden="true">·</span>
       <span>Original file untouched</span>
-      <span>·</span>
+      <span class="sep" aria-hidden="true">·</span>
       <span>Free &amp; MIT open source</span>
+    </div>
+
+    <div class="showcase">
+      <div class="tabs-wrap">
+        <div class="tabs" role="tablist" aria-label="EasyCutter interface views">
+          <button class="tab active" id="tab-video" role="tab" aria-selected="true" type="button">Video filmstrip &amp; crop</button>
+          <button class="tab" id="tab-audio" role="tab" aria-selected="false" type="button">Audio studio</button>
+          <button class="tab" id="tab-options" role="tab" aria-selected="false" type="button">Options drawer (E)</button>
+        </div>
+      </div>
+
+      <div class="window-frame">
+        <div class="window-bar">
+          <div class="win-title">
+            <img src="icon.png" alt="">
+            <span id="win-name">studio-reel.mp4 - EasyCutter</span>
+          </div>
+          <div class="win-controls" aria-hidden="true">
+            <svg width="46" height="10" viewBox="0 0 46 10" fill="none"><path d="M1 5h8M19 1.5h7v7h-7zM37 1.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          </div>
+        </div>
+        <div class="shot-stage">
+          <img class="shot" id="shot-img" src="screenshot-video.png" alt="EasyCutter showing video stage with 9:16 interactive crop handles, aspect preset bar, and live video filmstrip timeline with overlaid gold waveform">
+        </div>
+      </div>
     </div>
   </header>
 
-  <div class="showcase">
-    <div class="tabs-wrap">
-      <div class="tabs" role="tablist">
-        <button class="tab active" id="tab-default" role="tab" aria-selected="true" type="button">Clean default view</button>
-        <button class="tab" id="tab-options" role="tab" aria-selected="false" type="button">Options drawer (E)</button>
-      </div>
-    </div>
-
-    <div class="window-frame">
-      <div class="window-bar">
-        <div class="win-title">
-          <img src="icon.png" alt="">
-          <span>late-night-beat.mp3 - EasyCutter</span>
-        </div>
-        <div class="win-dots" aria-hidden="true">— □ ×</div>
-      </div>
-      <img class="shot" id="shot-img" src="screenshot.png" alt="EasyCutter window showing waveform timeline, timestamps, listening volume, Options button, and Save trim">
-    </div>
-    <p class="shot-caption" id="shot-cap">Default view: just Play, clickable timestamps, listening volume, Options, and Save trim.</p>
-  </div>
-
-  <section id="how">
-    <div class="eyebrow">3 seconds flat</div>
-    <h2>How it works</h2>
-    <ol class="steps">
-      <li>
-        <div class="step-num">1</div>
-        <h3>Double-click once</h3>
-        <p>Download <code>EasyCutter.exe</code> and open it once. It adds <b>Trim File</b> to your right-click menu for your user — no admin prompt.</p>
-      </li>
-      <li>
-        <div class="step-num">2</div>
-        <h3>Right-click any media</h3>
-        <p>Right-click an audio or video file and pick <b>Trim File</b> (Windows 11: Shift + right-click or <i>Show more options</i>).</p>
-      </li>
-      <li>
-        <div class="step-num">3</div>
-        <h3>Drag, save, paste</h3>
-        <p>Drag the yellow handles, press <b>Save trim</b>, then hit <b>Copy file</b> or drag it straight into Discord. Your original stays untouched.</p>
-      </li>
-    </ol>
-  </section>
-
   <section id="try">
-    <div class="eyebrow">Interactive preview</div>
-    <h2>Feel the timeline</h2>
-    <p class="section-sub">Drag the yellow handles, click anywhere to scrub, or test live Fade &amp; Export Volume cues right here.</p>
+    <h2>Try the timeline with live sound</h2>
+    <p class="section-lead">Press Play to hear a real synthesized beat, drag handles, flip Cut-out mode to skip the middle, test fades and export speed, or switch to Video to try aspect crop presets.</p>
 
-    <div class="playground">
-      <div class="pg-top">
-        <div class="pg-times">
-          <span id="pg-start">0:02.40</span>
-          <span class="arrow">→</span>
-          <span id="pg-end">0:09.80</span>
-          <span class="dur" id="pg-dur">7.40s</span>
+    <div class="studio">
+      <div class="studio-stage" id="studio-stage">
+        <div class="stage-badge-left num" id="stage-badge">MP3 · 61 KB</div>
+        <div class="stage-mode-switch" role="group" aria-label="Playground mode">
+          <button class="mode-btn active" id="mode-audio" type="button">Audio</button>
+          <button class="mode-btn" id="mode-video" type="button">Video</button>
         </div>
+
+        <div class="stage-audio-ui">
+          <div class="stage-title-row">
+            <span class="ext-chip">MP3</span>
+            <span>late-night-beat.mp3</span>
+          </div>
+          <div class="stage-meta num">
+            <span>0:14.03</span>
+            <span aria-hidden="true">·</span>
+            <strong id="pg-playhead">0:05.25</strong>
+          </div>
+          <canvas class="viz-canvas" id="viz-canvas" aria-hidden="true"></canvas>
+        </div>
+
+        <div class="stage-video-ui">
+          <canvas class="vid-canvas" id="vid-canvas"></canvas>
+          <div class="crop-pills" role="group" aria-label="Video crop aspect ratio">
+            <button class="crop-chip" data-ratio="0" type="button">Full</button>
+            <button class="crop-chip on" data-ratio="0.5625" type="button">9:16</button>
+            <button class="crop-chip" data-ratio="1" type="button">1:1</button>
+            <button class="crop-chip" data-ratio="0.8" type="button">4:5</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pg-track" id="pg-track" aria-label="Interactive timeline">
+        <canvas class="pg-canvas" id="pg-canvas"></canvas>
+      </div>
+
+      <div class="pg-bar">
+        <div class="pg-left">
+          <button class="pg-play" id="pg-play" type="button" aria-label="Play or pause preview">
+            <svg id="pg-play-ico" width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M3 1.8L12 7 3 12.2z"/></svg>
+          </button>
+          <div class="pg-times num">
+            <span id="pg-start">0:02.40</span>
+            <span class="arrow" aria-hidden="true">→</span>
+            <span id="pg-end">0:09.80</span>
+            <span class="dur" id="pg-dur">7.40s</span>
+          </div>
+        </div>
+
         <div class="pg-controls">
+          <button class="pg-pill" id="pg-cutout" type="button">Cut out</button>
           <button class="pg-pill" id="pg-fade" type="button">Fade: Off</button>
-          <button class="pg-pill" id="pg-vol" type="button">Export vol: 100%</button>
+          <button class="pg-pill" id="pg-speed" type="button">1×</button>
+          <button class="pg-pill" id="pg-vol" type="button">Vol: 100%</button>
           <button class="pg-pill" id="pg-autotrim" type="button">Auto-trim</button>
           <button class="pg-pill" id="pg-reset" type="button">Reset</button>
         </div>
       </div>
-      <div class="pg-track" id="pg-track">
-        <canvas class="pg-canvas" id="pg-canvas"></canvas>
+
+      <div class="pg-foot">
+        <span>Drag handles · Drag yellow edge to slide · Right-click track to snap · Scroll wheel to zoom</span>
+        <span class="pg-zoom-tag num" id="pg-zoom">Zoom 1.0×</span>
       </div>
-      <div class="pg-hint">Tip: In the real Windows app, scroll the mouse wheel to zoom up to 40×, double-click a handle to snap it to the playhead, or drag the yellow top edge to slide the whole window.</div>
     </div>
   </section>
 
+  <section id="how">
+    <h2>Three clicks from Explorer to Discord</h2>
+    <p class="section-lead">No project folders, no timeline import dialogs, and no waiting for a 4 GB video editor to boot.</p>
+
+    <ol class="workflow" style="list-style:none;padding:0">
+      <li class="wf-step">
+        <div class="wf-idx">1</div>
+        <h3>Open once to install</h3>
+        <p>Double-click <code>EasyCutter.exe</code> once. It registers <b>Trim File</b> on your Windows user right-click menu with zero admin prompts.</p>
+      </li>
+      <li class="wf-step">
+        <div class="wf-idx">2</div>
+        <h3>Right-click any media</h3>
+        <p>Right-click an MP4, MKV, MOV, MP3, or WAV and pick <b>Trim File</b> (Windows 11: Shift + right-click or <i>Show more options</i>).</p>
+      </li>
+      <li class="wf-step">
+        <div class="wf-idx">3</div>
+        <h3>Trim, save, paste</h3>
+        <p>Set your cut, press <b>Save trim</b>, then hit <code>Ctrl+C</code> or drag the saved status straight into Discord. Your original stays untouched.</p>
+      </li>
+    </ol>
+  </section>
+
   <section id="features">
-    <div class="eyebrow">Everything you need, nothing in your way</div>
-    <h2>Designed to stay calm &amp; fast</h2>
-    <div class="features">
-      <div class="card">
-        <div class="card-tag">Layout</div>
-        <h3>Calm single bar + Options drawer</h3>
-        <p>Opens with zero clutter. Press <code>E</code> anytime for the structured 2-row drawer with export volume, fades, output formats, loop, speed, and quick edit tools.</p>
-      </div>
-      <div class="card">
-        <div class="card-tag">Precision</div>
-        <h3>Cached waveform, Cut out &amp; 40× zoom</h3>
-        <p>GPU-friendly cached waveform with 40× mouse-wheel zoom, 1-frame stepping, in-place timestamps, and <b>Cut out middle</b> (<code>X</code>) to remove a section and join the rest.</p>
-      </div>
-      <div class="card">
-        <div class="card-tag">Audio</div>
-        <h3>Normalize, volume &amp; live fades</h3>
-        <p>One-click <b>Norm</b> auto-levels quiet recordings (even on pure WAV without ffmpeg), plus Export vol (0%–200%), <b>Auto-trim silence</b> (<code>T</code>), and live fade preview.</p>
-      </div>
-      <div class="card">
-        <div class="card-tag">Export</div>
-        <h3>Discord 10 MB fit, Rotate, GIF &amp; Frame</h3>
-        <p>Shrink clips under <b>10 / 25 MB</b>, rotate vertical phone clips <b>90°</b> (<code>V</code>), turn video into a crisp <b>GIF</b> or MP3, or press <code>G</code> to save a PNG frame.</p>
-      </div>
-      <div class="card">
-        <div class="card-tag">Share</div>
-        <h3>Copy file or drag straight out</h3>
-        <p>After saving, press <code>Ctrl+C</code> to copy the actual file to your clipboard — or drag the saved status straight into Discord, Premiere, or any folder.</p>
-      </div>
-      <div class="card">
-        <div class="card-tag">Engine</div>
-        <h3>Zero-alloc timeline, 138 KB single file</h3>
-        <p>Built on native Windows .NET 4.8 with cached waveform/ruler rendering, throttled video scrubbing, zero idle CPU, and background saves that finish even if you close the window.</p>
-      </div>
+    <h2>Built to feel calm and instantaneous</h2>
+    <p class="section-lead">Every heavy feature stays tucked cleanly inside the Options drawer or stage edge until you reach for it.</p>
+
+    <div class="bento">
+      <article class="tile span-7">
+        <div>
+          <div class="tile-head">
+            <span class="tile-ico" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="3" width="13" height="10" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M5 3v10M11 3v10M6.8 9.8V7.2M8 10.5V5.8M9.2 9.4V7.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+            </span>
+            <h3>Live video filmstrip &amp; studio waveform</h3>
+          </div>
+          <p>Videos render an async 10-frame filmstrip right inside the track with your audio waveform anchored along the bottom edge. Zoom up to 40× with the mouse wheel or right-click anywhere on the track to snap the nearer handle.</p>
+        </div>
+        <div class="schematic" aria-hidden="true">
+          <div class="sch-film">
+            <div class="sch-frame"></div>
+            <div class="sch-frame in"></div>
+            <div class="sch-frame in"></div>
+            <div class="sch-frame in"></div>
+            <div class="sch-frame in"></div>
+            <div class="sch-frame"></div>
+            <div class="sch-sel-box"></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="tile span-5">
+        <div>
+          <div class="tile-head">
+            <span class="tile-ico" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><path d="M4.5 1.8v9.7h9.7M1.8 4.5h9.7v9.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <h3>Interactive crop &amp; live rotate</h3>
+          </div>
+          <p>Press <code>C</code> on any video to drag corners directly on the stage with rule-of-thirds guides, live pixel output dimensions, and one-click <code>16:9</code>, <code>9:16</code>, <code>1:1</code>, and <code>4:5</code> locks. Press <code>V</code> to rotate 90° live.</p>
+        </div>
+        <div class="schematic" aria-hidden="true">
+          <div class="sch-ratios">
+            <div class="ratio-box" style="width:74px;height:42px">16:9</div>
+            <div class="ratio-box hot" style="width:36px;height:58px">9:16</div>
+            <div class="ratio-box" style="width:46px;height:46px">1:1</div>
+            <div class="ratio-box" style="width:42px;height:52px">4:5</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="tile span-5">
+        <div>
+          <div class="tile-head">
+            <span class="tile-ico" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><path d="M2.2 3.2h2.8v9.6H2.2M13.8 3.2H11v9.6h2.8M6.5 11.6l3-7.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <h3>Cut out middle &amp; speed export</h3>
+          </div>
+          <p>Flip to <b>Cut out</b> (<code>X</code>) to drop a mistake in the middle and join both outer ends seamlessly—preview skips right over it. Dial clip speed from <code>0.5×</code> slow-mo to <code>2×</code> fast-forward with pitch-preserved audio.</p>
+        </div>
+        <div class="schematic" aria-hidden="true">
+          <div class="sch-cut">
+            <div class="seg-keep">0:00–0:03</div>
+            <div class="seg-drop">removed</div>
+            <div class="seg-keep">0:07–0:10</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="tile span-7">
+        <div>
+          <div class="tile-head">
+            <span class="tile-ico" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><path d="M2.5 12.5V8.5M6 12.5V5.5M9.5 12.5V3.5M13 12.5V6.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </span>
+            <h3>Discord 10 MB fit, GIF, Norm &amp; live audio</h3>
+          </div>
+          <p>Press <code>D</code> to cap exports under 10 MB or 25 MB automatically, <code>N</code> to normalize quiet clips, <code>F</code> for fades that preview live in your headphones, or export crisp palette-optimized GIFs and MP3s.</p>
+        </div>
+        <div class="schematic" aria-hidden="true">
+          <div class="sch-cap">
+            <div class="cap-row"><span>Original 1080p recording</span><span class="num">44.8 MB</span></div>
+            <div class="cap-bar"><div class="cap-fill" style="width:100%"></div></div>
+            <div class="cap-row"><span>EasyCutter ≤10 MB cap</span><strong class="num">8.7 MB · 81% smaller</strong></div>
+            <div class="cap-bar"><div class="cap-fill gold"></div></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="tile span-4">
+        <div>
+          <div class="tile-head">
+            <span class="tile-ico" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><rect x="2" y="3.5" width="12" height="9" rx="1.8" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/></svg>
+            </span>
+            <h3>Instant frame grab &amp; copy</h3>
+          </div>
+          <p>Press <code>G</code> to save the current video frame as a rotated, cropped PNG, or press <code>Ctrl+Shift+C</code> to copy the frame image straight to your clipboard without creating a file.</p>
+        </div>
+      </article>
+
+      <article class="tile span-4">
+        <div>
+          <div class="tile-head">
+            <span class="tile-ico" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><path d="M5 10.5L11.5 4M11.5 4H6.8M11.5 4v4.7M3 6.5v6.5h6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <h3>Drag saved files straight out</h3>
+          </div>
+          <p>After saving, EasyCutter shows the exact size savings. Hit <code>Ctrl+C</code> to copy the actual file or drag the gold saved status straight into Discord, Premiere, or Explorer.</p>
+        </div>
+      </article>
+
+      <article class="tile span-4">
+        <div>
+          <div class="tile-head">
+            <span class="tile-ico" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><path d="M8.8 1.8L3.4 9h4.2l-.4 5.2L12.6 7H8.4l.4-5.2z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            </span>
+            <h3>Zero idle CPU, 163 KB</h3>
+          </div>
+          <p>Compiled directly to native Windows .NET 4.8 with cached geometries, throttled video scrubbing, zero background services, and saves that finish cleanly even if you close the window.</p>
+        </div>
+      </article>
     </div>
   </section>
 
   <section id="keys">
-    <div class="eyebrow">Fast with mouse or keyboard</div>
-    <h2>Shortcuts</h2>
+    <h2>Keyboard shortcuts</h2>
+    <p class="section-lead">Every action works cleanly with the mouse or straight from the keyboard. Press <code>?</code> or <code>F1</code> inside the app anytime.</p>
+
     <div class="keys-grid">
       <div class="keys-card">
         <h3>Playback &amp; Timeline</h3>
@@ -637,39 +1144,41 @@
         <div class="key-row"><span>Jump to 0% – 90% of file</span><kbd>0 – 9</kbd></div>
         <div class="key-row"><span>Listening volume · Mute</span><kbd>↑ / ↓ · M</kbd></div>
         <div class="key-row"><span>Preview start · last 2 seconds</span><kbd>P · Shift+P</kbd></div>
+        <div class="key-row"><span>Snap nearer handle to cursor</span><kbd>Right-click track</kbd></div>
         <div class="key-row"><span>Zoom · Pan timeline</span><kbd>Wheel · Shift+Wheel</kbd></div>
       </div>
+
       <div class="keys-card">
-        <h3>Trimming &amp; Export</h3>
+        <h3>Trimming, Video &amp; Export</h3>
         <div class="key-row"><span>Set start / end at playhead</span><kbd>I / O</kbd></div>
+        <div class="key-row"><span>Crop · Rotate 90° · Save PNG</span><kbd>C · V · G</kbd></div>
+        <div class="key-row"><span>Copy frame image to clipboard</span><kbd>Ctrl+Shift+C</kbd></div>
         <div class="key-row"><span>Cut out · Auto-trim · Norm · Cap</span><kbd>X · T · N · D</kbd></div>
-        <div class="key-row"><span>Options · Fade · Loop · Rot · Frame</span><kbd>E · F · L · V · G</kbd></div>
+        <div class="key-row"><span>Options · Fade · Loop</span><kbd>E · F · L</kbd></div>
         <div class="key-row"><span>Undo / Redo · Reset</span><kbd>Ctrl+Z / Y · R</kbd></div>
         <div class="key-row"><span>Save trim (Shift = Save as)</span><kbd>Enter / Ctrl+S</kbd></div>
-        <div class="key-row"><span>Copy saved file · Open another</span><kbd>Ctrl+C · Ctrl+O</kbd></div>
       </div>
     </div>
   </section>
 
   <section id="formats">
-    <div class="eyebrow">Format support</div>
     <h2>Works out of the box</h2>
-    <div class="format-groups">
-      <div class="card">
-        <div class="card-tag">Built into Windows</div>
-        <h3>Zero setup required</h3>
-        <p>Uses Windows' built-in hardware-accelerated media engine plus a pure-C# WAV volume &amp; fade processor.</p>
+    <p class="section-lead">Built on Windows' hardware-accelerated media engine, with automatic <code>ffmpeg.exe</code> detection when you want extra power.</p>
+
+    <div class="format-split">
+      <div class="fmt-box">
+        <h3>Built into Windows</h3>
+        <p>Zero setup required. Includes a pure-C# WAV processor for volume, fades, peak normalize, and cut-out mode—plus pure-WPF frame grabs.</p>
         <div class="chips">
           <span class="chip">mp3</span><span class="chip">m4a</span><span class="chip">wav</span><span class="chip">wma</span>
           <span class="chip">mp4</span><span class="chip">mov</span><span class="chip">mkv</span><span class="chip">webm</span><span class="chip">avi</span><span class="chip">wmv</span>
         </div>
       </div>
-      <div class="card">
-        <div class="card-tag">Optional ffmpeg.exe</div>
-        <h3>Power features auto-detected</h3>
-        <p>Drop <code>ffmpeg.exe</code> next to <code>EasyCutter.exe</code> (or anywhere on PATH) to unlock extra formats and effects.</p>
+      <div class="fmt-box">
+        <h3>Optional ffmpeg.exe</h3>
+        <p>Place <code>ffmpeg.exe</code> next to <code>EasyCutter.exe</code> (or anywhere on PATH) to unlock filmstrips, video crop, rotate, speed export, and extra codecs automatically.</p>
         <div class="chips">
-          <span class="chip accent">Cut out &amp; Rotate</span><span class="chip accent">Discord 10 MB fit</span><span class="chip accent">GIF export</span><span class="chip accent">Loudness Norm</span><span class="chip accent">All-format vol &amp; fade</span>
+          <span class="chip accent">Filmstrip &amp; Crop</span><span class="chip accent">Rotate &amp; Speed</span><span class="chip accent">Cut out</span><span class="chip accent">Discord 10 MB fit</span><span class="chip accent">GIF &amp; Norm</span>
           <span class="chip">flac</span><span class="chip">ogg</span><span class="chip">opus</span>
         </div>
       </div>
@@ -677,75 +1186,177 @@
   </section>
 
   <section id="faq">
-    <div class="eyebrow">Quick answers</div>
-    <h2>FAQ</h2>
+    <h2>Common questions</h2>
     <div class="faq">
       <details>
-        <summary>"Windows protected your PC" SmartScreen warning?</summary>
-        <p>EasyCutter isn't code-signed (certificates cost hundreds a year). Click <b>More info → Run anyway</b>. The entire app is a single readable C# file on <a href="https://github.com/sscoob/easycutter/blob/main/src/EasyCutter.cs">GitHub</a> that you can audit or compile yourself with Windows' built-in compiler.</p>
+        <summary>Why does Windows show a SmartScreen warning?</summary>
+        <p>EasyCutter isn't code-signed because EV certificates cost hundreds of dollars a year. Click <b>More info → Run anyway</b>. The entire program is a single readable C# file on <a href="https://github.com/sscoob/easycutter/blob/main/src/EasyCutter.cs">GitHub</a> that compiles in two seconds with Windows' built-in compiler.</p>
       </details>
       <details>
-        <summary>Does EasyCutter overwrite my original file?</summary>
-        <p>Never. Trims are saved next to the original as <code>name (trim).ext</code> (or <code>(audio)</code>, <code>(muted)</code>, <code>(clip)</code>), and Save As refuses to overwrite the source file in place.</p>
+        <summary>Can EasyCutter overwrite my original file?</summary>
+        <p>No. Exports save next to the original as <code>name (trim).ext</code> (or <code>(cut)</code>, <code>(audio)</code>, <code>(muted)</code>, <code>(clip)</code>), and Save As explicitly refuses to overwrite the source file in place.</p>
       </details>
       <details>
         <summary>How do I uninstall it?</summary>
-        <p>Open <b>Windows Settings → Apps → EasyCutter → Uninstall</b>, or double-click <code>EasyCutter.exe</code> and click <b>Uninstall</b>. It removes its right-click entries, preferences, and program folder cleanly.</p>
+        <p>Open <b>Windows Settings → Apps → EasyCutter → Uninstall</b>, or double-click <code>EasyCutter.exe</code> and click <b>Uninstall</b>. It cleanly removes its right-click entries, preferences, and program folder.</p>
       </details>
     </div>
   </section>
 
+  <div class="close-cta">
+    <h2>Stop opening a 4 GB editor just to trim ten seconds.</h2>
+    <p>One 163 KB executable. Right-click any audio or video file on Windows and finish the cut in seconds.</p>
+    <div class="actions">
+      <a class="btn-primary" href="https://github.com/sscoob/easycutter/releases/latest/download/EasyCutter.exe">Download EasyCutter.exe (v1.6.0)</a>
+      <a class="btn-ghost" href="https://github.com/sscoob/easycutter/releases">Release notes</a>
+    </div>
+  </div>
+
   <footer>
-    <span>EasyCutter v1.5.0 · Built for Windows 10 &amp; 11</span>
+    <span>EasyCutter v1.6.0 · Windows 10 &amp; 11</span>
     <span><a href="https://github.com/sscoob/easycutter">GitHub</a> · <a href="https://github.com/sscoob/easycutter/releases">Releases</a> · MIT License</span>
   </footer>
 </main>
 
 <script>
 (function () {
-  // ---- Screenshot switcher ----
-  var tabDef = document.getElementById('tab-default');
-  var tabOpt = document.getElementById('tab-options');
+  // ---- 3-Tab Real App Screenshot Switcher ----
+  var views = {
+    video: {
+      img: 'screenshot-video.png',
+      title: 'studio-reel.mp4 - EasyCutter',
+      alt: 'EasyCutter showing video stage with 9:16 interactive crop handles, aspect preset bar, and live video filmstrip timeline with overlaid gold waveform'
+    },
+    audio: {
+      img: 'screenshot.png',
+      title: 'late-night-beat.mp3 - EasyCutter',
+      alt: 'EasyCutter audio studio view with 37-bar gold level visualizer, waveform timeline, clickable timestamps, listening volume, Options, and Save trim'
+    },
+    options: {
+      img: 'screenshot-options.png',
+      title: 'late-night-beat.mp3 - EasyCutter',
+      alt: 'EasyCutter expanded Options drawer showing Export volume 135%, Fade 1s curves, Norm, Cut out, Loop, 1.25x speed, and quick tools'
+    }
+  };
+  var tabs = {
+    video: document.getElementById('tab-video'),
+    audio: document.getElementById('tab-audio'),
+    options: document.getElementById('tab-options')
+  };
   var shotImg = document.getElementById('shot-img');
-  var shotCap = document.getElementById('shot-cap');
-  function setTab(opt) {
-    tabDef.classList.toggle('active', !opt);
-    tabOpt.classList.toggle('active', opt);
-    tabDef.setAttribute('aria-selected', String(!opt));
-    tabOpt.setAttribute('aria-selected', String(opt));
-    shotImg.src = opt ? 'screenshot-options.png' : 'screenshot.png';
-    shotCap.textContent = opt
-      ? 'Options drawer (E): export volume (0–200%), live fade curves, Norm, Discord 10 MB cap, Auto-trim, loop, speed, and quick tools.'
-      : 'Default view: just Play, clickable timestamps, listening volume, Options, and Save trim.';
-  }
-  tabDef.addEventListener('click', function () { setTab(false); });
-  tabOpt.addEventListener('click', function () { setTab(true); });
+  var winName = document.getElementById('win-name');
 
-  // ---- Interactive Mini Timeline ----
+  function selectView(key) {
+    Object.keys(tabs).forEach(function (k) {
+      var on = k === key;
+      tabs[k].classList.toggle('active', on);
+      tabs[k].setAttribute('aria-selected', String(on));
+    });
+    shotImg.style.opacity = '0.35';
+    shotImg.src = views[key].img;
+    shotImg.alt = views[key].alt;
+    winName.textContent = views[key].title;
+    shotImg.onload = function () { shotImg.style.opacity = '1'; };
+    setTimeout(function () { shotImg.style.opacity = '1'; }, 120);
+  }
+  tabs.video.addEventListener('click', function () { selectView('video'); });
+  tabs.audio.addEventListener('click', function () { selectView('audio'); });
+  tabs.options.addEventListener('click', function () { selectView('options'); });
+
+  // ---- Interactive Web Audio + Filmstrip Playground ----
+  var stageEl = document.getElementById('studio-stage');
+  var stageBadge = document.getElementById('stage-badge');
+  var btnModeAudio = document.getElementById('mode-audio');
+  var btnModeVideo = document.getElementById('mode-video');
+  var vizCanvas = document.getElementById('viz-canvas');
+  var vizCtx = vizCanvas.getContext('2d');
+  var vidCanvas = document.getElementById('vid-canvas');
+  var vidCtx = vidCanvas.getContext('2d');
+  var cropBtns = document.querySelectorAll('.crop-chip');
+
   var track = document.getElementById('pg-track');
   var canvas = document.getElementById('pg-canvas');
   var ctx = canvas.getContext('2d');
   var elStart = document.getElementById('pg-start');
   var elEnd = document.getElementById('pg-end');
   var elDur = document.getElementById('pg-dur');
+  var elPlayhead = document.getElementById('pg-playhead');
+  var elZoom = document.getElementById('pg-zoom');
+
+  var btnPlay = document.getElementById('pg-play');
+  var playIco = document.getElementById('pg-play-ico');
+  var btnCutOut = document.getElementById('pg-cutout');
   var btnFade = document.getElementById('pg-fade');
+  var btnSpeed = document.getElementById('pg-speed');
   var btnVol = document.getElementById('pg-vol');
   var btnAuto = document.getElementById('pg-autotrim');
   var btnReset = document.getElementById('pg-reset');
 
-  var dur = 14.03, start = 0.0, end = 14.03, pos = 5.25;
-  var fadeSec = 0, volIdx = 1;
+  var dur = 14.03, start = 2.40, end = 9.80, pos = 5.25;
+  var zoom = 1.0, viewStart = 0;
+  var fadeSec = 0, volIdx = 1, speedIdx = 1, cutOut = false, videoMode = false, cropRatio = 0.5625;
   var vols = [0, 1.0, 1.45, 0.5];
-  var drag = 0; // 1 start, 2 end, 3 playhead
-  var peaks = [];
-  for (var i = 0; i < 140; i++) {
-    var t = (i / 140) * dur;
-    if (t < 2.2 || t > 10.1) { peaks.push(0.03); continue; }
-    var env = 0.22 + 0.56 * Math.abs(Math.sin(t * 0.95)) * Math.abs(Math.sin(t * 2.4 + 0.3)) + 0.2 * Math.abs(Math.sin(t * 4.7));
-    peaks.push(Math.min(1, env));
-  }
-  start = 2.4; end = 9.8;
+  var speeds = [0.5, 1.0, 1.5, 2.0];
+  var drag = 0; // 1 start, 2 end, 3 playhead, 4 slide
+  var slideAnchorT = 0, slideOrigS = 0, slideOrigE = 0;
+  var playing = false, lastRaf = 0, nextBeatT = 0;
 
+  // Deterministic musical peak envelope (quiet intro/outro so Auto-trim works visibly)
+  var peaks = [];
+  for (var i = 0; i < 160; i++) {
+    var t = (i / 160) * dur;
+    if (t < 2.2 || t > 10.1) { peaks.push(0.03); continue; }
+    var beat = Math.exp(-5.2 * (t % 0.5));
+    var groove = 0.24 + 0.52 * beat + 0.22 * Math.abs(Math.sin(t * 2.1 + 0.4));
+    peaks.push(Math.min(1, groove));
+  }
+  var vizBars = new Float32Array(33);
+
+  // Pure Web Audio API lo-fi studio groove synthesizer (zero audio files!)
+  var actx = null, masterGain = null;
+  var chordFreqs = [220, 261.63, 329.63, 392.00]; // Am7
+  function ensureAudio() {
+    if (!actx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      actx = new AC();
+      masterGain = actx.createGain();
+      masterGain.gain.value = 0.22;
+      masterGain.connect(actx.destination);
+    }
+    if (actx && actx.state === 'suspended') actx.resume();
+  }
+
+  function triggerStep(stepIdx, envGain) {
+    if (!actx || !masterGain || envGain <= 0.004) return;
+    var now = actx.currentTime;
+    // Soft kick on even beats
+    if (stepIdx % 2 === 0) {
+      var osc = actx.createOscillator();
+      var g = actx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(128, now);
+      osc.frequency.exponentialRampToValueAtTime(46, now + 0.12);
+      g.gain.setValueAtTime(0.42 * envGain, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(g); g.connect(masterGain);
+      osc.start(now); osc.stop(now + 0.19);
+    }
+    // Warm electric-piano pluck
+    var note = chordFreqs[stepIdx % chordFreqs.length] * (stepIdx % 8 >= 4 ? 1.122 : 1.0);
+    var pad = actx.createOscillator();
+    var pg = actx.createGain();
+    pad.type = 'triangle';
+    pad.frequency.setValueAtTime(note, now);
+    pg.gain.setValueAtTime(0.001, now);
+    pg.gain.linearRampToValueAtTime(0.16 * envGain, now + 0.015);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    pad.connect(pg); pg.connect(masterGain);
+    pad.start(now); pad.stop(now + 0.30);
+  }
+
+  function viewSpan() { return dur / zoom; }
+  function clampView() { viewStart = Math.max(0, Math.min(dur - viewSpan(), viewStart)); }
   function fmt(s) {
     s = Math.max(0, s);
     var m = Math.floor(s / 60);
@@ -753,13 +1364,133 @@
     return m + ':' + (r < 10 ? '0' : '') + r.toFixed(2);
   }
 
+  function computeFadeGain(p) {
+    if (fadeSec <= 0) return 1.0;
+    var sp = speeds[speedIdx];
+    var keptTotal = cutOut ? (start + (dur - end)) : (end - start);
+    var keptPos = cutOut ? (p <= start ? p : start + Math.max(0, p - end)) : (p - start);
+    var outTotal = keptTotal / sp;
+    var outPos = keptPos / sp;
+    if (outTotal <= 0.1) return 1.0;
+    var eff = Math.min(fadeSec, outTotal / 2);
+    if (outPos < eff) return Math.max(0, Math.min(1, outPos / eff));
+    if (outPos > outTotal - eff) return Math.max(0, Math.min(1, (outTotal - outPos) / eff));
+    return 1.0;
+  }
+
   function updateReadout() {
     elStart.textContent = fmt(start);
     elEnd.textContent = fmt(end);
-    elDur.textContent = (end - start).toFixed(2) + 's';
+    elPlayhead.textContent = fmt(pos);
+    var sp = speeds[speedIdx];
+    var kept = cutOut ? Math.max(0, dur - (end - start)) : Math.max(0, end - start);
+    var outDur = kept / sp;
+    elDur.textContent = (cutOut ? 'Keep ' : '') + outDur.toFixed(2) + 's' + (sp !== 1 ? ' (' + sp + '×)' : '');
+    elZoom.textContent = 'Zoom ' + zoom.toFixed(1) + '×';
+    if (videoMode) {
+      var cw = cropRatio === 0 ? 1280 : (cropRatio < 1 ? Math.round(720 * cropRatio / 2) * 2 : 720);
+      var ch = 720;
+      stageBadge.textContent = 'MP4 · ' + cw + '×' + ch + (cropRatio > 0 ? ' (crop)' : '') + ' · ' + fmt(pos);
+    } else {
+      stageBadge.textContent = 'MP3 · 61 KB';
+    }
   }
 
-  function draw() {
+  function drawAudioViz() {
+    var dpr = window.devicePixelRatio || 1;
+    var w = vizCanvas.clientWidth || 340, h = vizCanvas.clientHeight || 42;
+    if (vizCanvas.width !== Math.round(w * dpr) || vizCanvas.height !== Math.round(h * dpr)) {
+      vizCanvas.width = Math.round(w * dpr);
+      vizCanvas.height = Math.round(h * dpr);
+    }
+    vizCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    vizCtx.clearRect(0, 0, w, h);
+
+    var n = vizBars.length, mid = (n - 1) / 2;
+    var centerBin = Math.round((pos / dur) * (peaks.length - 1));
+    var gain = vols[volIdx] * (playing ? computeFadeGain(pos) : 1);
+    var step = w / n, bw = Math.max(2.5, step * 0.48), cy = h / 2, maxH = h * 0.46;
+
+    for (var i = 0; i < n; i++) {
+      var off = i - mid;
+      var b = Math.round(centerBin + off);
+      var raw = (b >= 0 && b < peaks.length) ? peaks[b] : 0.03;
+      var win = 0.25 + 0.75 * Math.cos((off / (mid + 1)) * Math.PI * 0.5);
+      var target = gain <= 0.01 ? 0.05 : Math.min(1, raw * gain * win);
+      vizBars[i] = playing ? vizBars[i] + (target - vizBars[i]) * (target > vizBars[i] ? 0.55 : 0.22) : target;
+      var bh = Math.max(1.8, vizBars[i] * maxH);
+      var dist = Math.abs(off);
+      vizCtx.fillStyle = dist === 0 ? '#ffcc00' : (playing && dist <= 6 ? 'rgba(255,204,0,0.78)' : (dist <= 4 ? '#6e6e6e' : '#353535'));
+      var x = i * step + (step - bw) / 2;
+      if (vizCtx.roundRect) { vizCtx.beginPath(); vizCtx.roundRect(x, cy - bh, bw, bh * 2, bw / 2); vizCtx.fill(); }
+      else { vizCtx.fillRect(x, cy - bh, bw, bh * 2); }
+    }
+  }
+
+  function drawVideoStage() {
+    var dpr = window.devicePixelRatio || 1;
+    var w = vidCanvas.clientWidth || 600, h = vidCanvas.clientHeight || 168;
+    if (vidCanvas.width !== Math.round(w * dpr) || vidCanvas.height !== Math.round(h * dpr)) {
+      vidCanvas.width = Math.round(w * dpr);
+      vidCanvas.height = Math.round(h * dpr);
+    }
+    vidCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    vidCtx.clearRect(0, 0, w, h);
+
+    // Cinema 16:9 frame inside stage
+    var fh = h, fw = Math.min(w, fh * (16 / 9));
+    var fx = (w - fw) / 2, fy = 0;
+
+    // Animated amber/obsidian studio light sweep keyed to playhead
+    var g = vidCtx.createLinearGradient(fx, fy, fx + fw, fy + fh);
+    var shift = 0.5 + 0.34 * Math.sin(pos * 0.7);
+    g.addColorStop(0, '#0e1118');
+    g.addColorStop(Math.max(0.08, shift - 0.16), '#1f1b14');
+    g.addColorStop(shift, '#d89b14');
+    g.addColorStop(Math.min(0.95, shift + 0.18), '#1c222e');
+    g.addColorStop(1, '#0c0d11');
+    vidCtx.fillStyle = g;
+    vidCtx.fillRect(fx, fy, fw, fh);
+
+    // Subtle cinema lines
+    vidCtx.fillStyle = 'rgba(255,255,255,0.08)';
+    vidCtx.fillRect(fx, fy + 22, fw, 1);
+    vidCtx.fillRect(fx, fy + fh - 22, fw, 1);
+
+    // Crop overlay
+    if (cropRatio > 0) {
+      var ch = fh, cw = Math.min(fw, ch * cropRatio);
+      var cx = (w - cw) / 2, cy = 0;
+      vidCtx.fillStyle = 'rgba(0,0,0,0.72)';
+      vidCtx.fillRect(fx, fy, cx - fx, fh);
+      vidCtx.fillRect(cx + cw, fy, (fx + fw) - (cx + cw), fh);
+
+      // Rule of thirds
+      vidCtx.strokeStyle = 'rgba(255,255,255,0.22)';
+      vidCtx.lineWidth = 1;
+      vidCtx.beginPath();
+      vidCtx.moveTo(cx + cw / 3, cy); vidCtx.lineTo(cx + cw / 3, cy + ch);
+      vidCtx.moveTo(cx + cw * 2 / 3, cy); vidCtx.lineTo(cx + cw * 2 / 3, cy + ch);
+      vidCtx.moveTo(cx, cy + ch / 3); vidCtx.lineTo(cx + cw, cy + ch / 3);
+      vidCtx.moveTo(cx, cy + ch * 2 / 3); vidCtx.lineTo(cx + cw, cy + ch * 2 / 3);
+      vidCtx.stroke();
+
+      // White frame + bold gold corner brackets
+      vidCtx.strokeStyle = 'rgba(255,255,255,0.85)';
+      vidCtx.strokeRect(cx + 1.5, cy + 1.5, cw - 3, ch - 3);
+      vidCtx.strokeStyle = '#ffcc00';
+      vidCtx.lineWidth = 3;
+      var a = 14;
+      vidCtx.beginPath();
+      vidCtx.moveTo(cx + 1.5, cy + 1.5 + a); vidCtx.lineTo(cx + 1.5, cy + 1.5); vidCtx.lineTo(cx + 1.5 + a, cy + 1.5);
+      vidCtx.moveTo(cx + cw - 1.5 - a, cy + 1.5); vidCtx.lineTo(cx + cw - 1.5, cy + 1.5); vidCtx.lineTo(cx + cw - 1.5, cy + 1.5 + a);
+      vidCtx.moveTo(cx + 1.5, cy + ch - 1.5 - a); vidCtx.lineTo(cx + 1.5, cy + ch - 1.5); vidCtx.lineTo(cx + 1.5 + a, cy + ch - 1.5);
+      vidCtx.moveTo(cx + cw - 1.5 - a, cy + ch - 1.5); vidCtx.lineTo(cx + cw - 1.5, cy + ch - 1.5); vidCtx.lineTo(cx + cw - 1.5, cy + ch - 1.5 - a);
+      vidCtx.stroke();
+    }
+  }
+
+  function drawTimeline() {
     var dpr = window.devicePixelRatio || 1;
     var w = track.clientWidth, h = track.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
@@ -769,56 +1500,107 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    var pad = 12, tw = w - pad * 2;
-    var x = function (t) { return pad + (t / dur) * tw; };
+    var pad = 12, tw = w - pad * 2, span = viewSpan();
+    var x = function (t) { return pad + ((t - viewStart) / span) * tw; };
     var xs = x(start), xe = x(end), xp = x(pos);
     var gain = vols[volIdx];
     var mid = h / 2, maxH = h * 0.38;
 
-    // Waveform bars
-    var bw = Math.max(1.8, (tw / peaks.length) * 0.62);
+    // Optional procedural filmstrip tiles in Video mode
+    if (videoMode) {
+      var tiles = 10;
+      for (var k = 0; k < tiles; k++) {
+        var tx0 = x((k / tiles) * dur), tx1 = x(((k + 1) / tiles) * dur);
+        if (tx1 < 0 || tx0 > w) continue;
+        var s = 0.5 + 0.34 * Math.sin(((k + 0.5) / tiles) * dur * 0.7);
+        var tg = ctx.createLinearGradient(tx0, 0, tx1, h);
+        tg.addColorStop(0, '#12151d');
+        tg.addColorStop(s, '#b88310');
+        tg.addColorStop(1, '#151922');
+        ctx.fillStyle = tg;
+        ctx.fillRect(tx0, 0, Math.max(1, tx1 - tx0 - 1), h);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Waveform bars (bottom-anchored in video mode, mirrored in audio mode)
+    var bw = Math.max(1.8, Math.min(4.5, (tw / peaks.length) * zoom * 0.62));
     for (var i = 0; i < peaks.length; i++) {
       var bt = ((i + 0.5) / peaks.length) * dur;
       var bx = x(bt);
-      var inside = bt >= start && bt <= end;
-      var g = inside ? gain : 1;
-      var bh = g <= 0.01 ? 1.2 : Math.max(2, Math.min(maxH, peaks[i] * g * maxH));
-      ctx.fillStyle = inside ? 'rgba(255,204,0,0.78)' : '#353535';
-      ctx.fillRect(bx - bw / 2, mid - bh, bw, bh * 2);
+      if (bx < pad - 6 || bx > w - pad + 6) continue;
+      var kept = cutOut ? (bt <= start || bt >= end) : (bt >= start && bt <= end);
+      var g = kept ? gain : 1;
+      ctx.fillStyle = kept ? 'rgba(255,204,0,0.84)' : (videoMode ? 'rgba(255,255,255,0.36)' : '#353535');
+      if (videoMode) {
+        var bvh = g <= 0.01 ? 1.5 : Math.max(2, Math.min(h * 0.36, peaks[i] * g * h * 0.36));
+        ctx.fillRect(bx - bw / 2, h - 2 - bvh, bw, bvh);
+      } else {
+        var bh = g <= 0.01 ? 1.2 : Math.max(2, Math.min(maxH, peaks[i] * g * maxH));
+        ctx.fillRect(bx - bw / 2, mid - bh, bw, bh * 2);
+      }
     }
 
-    // Dim outside
-    ctx.fillStyle = 'rgba(0,0,0,0.56)';
-    ctx.fillRect(0, 0, xs, h);
-    ctx.fillRect(xe, 0, w - xe, h);
+    var sx1 = Math.max(pad, Math.min(w - pad, xs));
+    var sx2 = Math.max(pad, Math.min(w - pad, xe));
 
-    // Selection box
-    ctx.fillStyle = 'rgba(255,204,0,0.16)';
-    ctx.fillRect(xs, 0, xe - xs, h);
+    // Dim removed regions & highlight kept regions
+    if (!cutOut) {
+      ctx.fillStyle = videoMode ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0.56)';
+      ctx.fillRect(0, 0, sx1, h);
+      ctx.fillRect(sx2, 0, w - sx2, h);
+      ctx.fillStyle = videoMode ? 'rgba(255,204,0,0.09)' : 'rgba(255,204,0,0.16)';
+      ctx.fillRect(sx1, 0, Math.max(0, sx2 - sx1), h);
+      ctx.fillStyle = '#ffcc00';
+      ctx.fillRect(sx1, 0, Math.max(0, sx2 - sx1), 2);
+      ctx.fillRect(sx1, h - 2, Math.max(0, sx2 - sx1), 2);
+    } else {
+      ctx.fillStyle = videoMode ? 'rgba(255,204,0,0.09)' : 'rgba(255,204,0,0.16)';
+      ctx.fillRect(pad, 0, Math.max(0, sx1 - pad), h);
+      ctx.fillRect(sx2, 0, Math.max(0, (w - pad) - sx2), h);
+      ctx.fillStyle = '#ffcc00';
+      ctx.fillRect(pad, 0, Math.max(0, sx1 - pad), 2);
+      ctx.fillRect(pad, h - 2, Math.max(0, sx1 - pad), 2);
+      ctx.fillRect(sx2, 0, Math.max(0, (w - pad) - sx2), 2);
+      ctx.fillRect(sx2, h - 2, Math.max(0, (w - pad) - sx2), 2);
+      ctx.fillStyle = videoMode ? 'rgba(0,0,0,0.74)' : 'rgba(0,0,0,0.62)';
+      ctx.fillRect(sx1, 0, Math.max(0, sx2 - sx1), h);
+      ctx.strokeStyle = '#666';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(sx1 + 4, mid); ctx.lineTo(sx2 - 4, mid); ctx.stroke();
+    }
 
     // Fade curves
-    if (fadeSec > 0 && end - start > 0.2) {
-      var eff = Math.min(fadeSec, (end - start) / 2);
-      var fi = x(start + eff), fo = x(end - eff);
-      ctx.fillStyle = 'rgba(11,11,11,0.45)';
-      ctx.beginPath(); ctx.moveTo(xs, 0); ctx.lineTo(fi, 0); ctx.lineTo(xs, h); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(fo, 0); ctx.lineTo(xe, 0); ctx.lineTo(xe, h); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,204,0,0.75)';
+    var keptSpan = cutOut ? (dur - (end - start)) : (end - start);
+    if (fadeSec > 0 && keptSpan > 0.2) {
+      var eff = Math.min(fadeSec, keptSpan / 2);
+      var fS = cutOut ? 0 : start, fE = cutOut ? dur : end;
+      var xL = x(fS), xR = x(fE);
+      var fi = x(fS + (cutOut ? Math.min(start, eff) : eff));
+      var fo = x(fE - (cutOut ? Math.min(dur - end, eff) : eff));
+      ctx.fillStyle = 'rgba(11,11,11,0.48)';
+      if (fi > xL + 1) { ctx.beginPath(); ctx.moveTo(xL, 0); ctx.lineTo(fi, 0); ctx.lineTo(xL, h); ctx.closePath(); ctx.fill(); }
+      if (fo < xR - 1) { ctx.beginPath(); ctx.moveTo(fo, 0); ctx.lineTo(xR, 0); ctx.lineTo(xR, h); ctx.closePath(); ctx.fill(); }
+      ctx.strokeStyle = 'rgba(255,204,0,0.8)';
       ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.moveTo(xs, h); ctx.lineTo(fi, 1); ctx.moveTo(fo, 1); ctx.lineTo(xe, h); ctx.stroke();
+      ctx.beginPath();
+      if (fi > xL + 1) { ctx.moveTo(xL, h); ctx.lineTo(fi, 1); }
+      if (fo < xR - 1) { ctx.moveTo(fo, 1); ctx.lineTo(xR, h); }
+      ctx.stroke();
     }
 
-    // Top/bottom yellow border
-    ctx.fillStyle = '#ffcc00';
-    ctx.fillRect(xs, 0, xe - xs, 2);
-    ctx.fillRect(xs, h - 2, xe - xs, 2);
-
     // Playhead
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(xp - 1, 0, 2, h);
+    if (xp >= pad - 2 && xp <= w - pad + 2) {
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(xp - 2.5, 0, 5, h);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(xp - 1, 0, 2, h);
+    }
 
     // Handles
     function drawHandle(cx) {
+      if (cx < pad - 12 || cx > w - pad + 12) return;
       ctx.fillStyle = '#ffcc00';
       if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(cx - 7, 0, 14, h, 4); ctx.fill(); }
       else { ctx.fillRect(cx - 7, 0, 14, h); }
@@ -830,54 +1612,153 @@
     drawHandle(xe);
   }
 
+  function renderAll() {
+    updateReadout();
+    drawTimeline();
+    if (videoMode) drawVideoStage();
+    else drawAudioViz();
+  }
+
+  function setPlaying(on) {
+    playing = on;
+    btnPlay.classList.toggle('playing', on);
+    playIco.innerHTML = on
+      ? '<rect x="2.5" y="2" width="3.2" height="10" rx="0.8"/><rect x="8.3" y="2" width="3.2" height="10" rx="0.8"/>'
+      : '<path d="M3 1.8L12 7 3 12.2z"/>';
+    if (on) {
+      ensureAudio();
+      if (cutOut) {
+        if ((pos >= start && pos < end) || pos >= dur - 0.05) pos = start > 0.1 ? 0 : end;
+      } else if (pos < start || pos >= end - 0.05) {
+        pos = start;
+      }
+      lastRaf = performance.now();
+      nextBeatT = pos;
+      requestAnimationFrame(loop);
+    } else {
+      renderAll();
+    }
+  }
+
+  function loop(now) {
+    if (!playing) return;
+    var dt = Math.min(0.08, (now - lastRaf) / 1000);
+    lastRaf = now;
+    var sp = speeds[speedIdx];
+    pos += dt * sp;
+
+    if (cutOut) {
+      if (pos >= start && pos < end - 0.02) {
+        pos = (dur - end > 0.08) ? end : 0;
+        nextBeatT = pos;
+      } else if (pos >= dur) {
+        pos = start > 0.08 ? 0 : end;
+        nextBeatT = pos;
+      }
+    } else if (pos >= end) {
+      pos = start;
+      nextBeatT = pos;
+    }
+
+    // Trigger synth beat every 0.25s of timeline audio inside musical zone
+    var step = 0.25;
+    if (pos >= nextBeatT) {
+      var idx = Math.floor(pos / step);
+      nextBeatT = (idx + 1) * step;
+      if (pos >= 2.2 && pos <= 10.1) {
+        var env = vols[volIdx] * computeFadeGain(pos);
+        triggerStep(idx, env);
+      }
+    }
+
+    renderAll();
+    requestAnimationFrame(loop);
+  }
+
   function timeAt(clientX) {
     var rect = track.getBoundingClientRect();
     var pad = 12, tw = rect.width - pad * 2;
     var frac = Math.max(0, Math.min(1, (clientX - rect.left - pad) / tw));
-    return frac * dur;
+    return Math.max(0, Math.min(dur, viewStart + frac * viewSpan()));
   }
 
-  function down(clientX) {
+  track.addEventListener('contextmenu', function (e) {
+    e.preventDefault();
+    var t = timeAt(e.clientX);
+    if (Math.abs(t - start) <= Math.abs(t - end)) { start = Math.max(0, Math.min(t, end - 0.3)); pos = start; }
+    else { end = Math.min(dur, Math.max(t, start + 0.3)); pos = end; }
+    nextBeatT = pos;
+    renderAll();
+  });
+
+  track.addEventListener('pointerdown', function (e) {
+    if (e.button === 2) return;
+    track.setPointerCapture(e.pointerId);
     var rect = track.getBoundingClientRect();
     var pad = 12, tw = rect.width - pad * 2;
-    var px = clientX - rect.left;
-    var xs = pad + (start / dur) * tw, xe = pad + (end / dur) * tw;
+    var px = e.clientX - rect.left, py = e.clientY - rect.top;
+    var xs = pad + ((start - viewStart) / viewSpan()) * tw;
+    var xe = pad + ((end - viewStart) / viewSpan()) * tw;
     var ds = Math.abs(px - xs), de = Math.abs(px - xe);
-    if (Math.min(ds, de) <= 18) drag = ds <= de ? 1 : 2;
-    else drag = 3;
-    move(clientX);
-  }
+    if (Math.min(ds, de) <= 16) drag = ds <= de ? 1 : 2;
+    else if (!cutOut && px > xs + 12 && px < xe - 12 && (py <= 12 || py >= rect.height - 12)) {
+      drag = 4; slideAnchorT = timeAt(e.clientX); slideOrigS = start; slideOrigE = end;
+    } else drag = 3;
+    onMove(e.clientX);
+  });
 
-  function move(clientX) {
+  function onMove(clientX) {
     if (!drag) return;
     var t = timeAt(clientX);
     if (drag === 1) { start = Math.max(0, Math.min(t, end - 0.3)); pos = start; }
     else if (drag === 2) { end = Math.min(dur, Math.max(t, start + 0.3)); pos = end; }
-    else { pos = t; }
-    updateReadout();
-    draw();
+    else if (drag === 4) {
+      var len = slideOrigE - slideOrigS;
+      var ns = Math.max(0, Math.min(dur - len, slideOrigS + (t - slideAnchorT)));
+      start = ns; end = ns + len; pos = Math.max(start, Math.min(end, pos));
+    } else { pos = t; }
+    nextBeatT = pos;
+    renderAll();
   }
-
-  track.addEventListener('pointerdown', function (e) {
-    track.setPointerCapture(e.pointerId);
-    down(e.clientX);
-  });
-  track.addEventListener('pointermove', function (e) { if (drag) move(e.clientX); });
+  track.addEventListener('pointermove', function (e) { if (drag) onMove(e.clientX); });
   track.addEventListener('pointerup', function () { drag = 0; });
   track.addEventListener('pointercancel', function () { drag = 0; });
 
+  track.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var anchorT = timeAt(e.clientX);
+    var rect = track.getBoundingClientRect();
+    var frac = Math.max(0, Math.min(1, (e.clientX - rect.left - 12) / (rect.width - 24)));
+    zoom = Math.max(1, Math.min(8, zoom * (e.deltaY < 0 ? 1.28 : 1 / 1.28)));
+    viewStart = anchorT - frac * viewSpan();
+    clampView();
+    renderAll();
+  }, { passive: false });
+
+  btnPlay.addEventListener('click', function () { setPlaying(!playing); });
+  btnCutOut.addEventListener('click', function () {
+    cutOut = !cutOut;
+    btnCutOut.classList.toggle('on', cutOut);
+    renderAll();
+  });
   btnFade.addEventListener('click', function () {
     fadeSec = fadeSec === 0 ? 1.0 : (fadeSec === 1.0 ? 2.0 : 0);
     btnFade.textContent = fadeSec > 0 ? 'Fade: ' + fadeSec + 's' : 'Fade: Off';
     btnFade.classList.toggle('on', fadeSec > 0);
-    draw();
+    renderAll();
+  });
+  btnSpeed.addEventListener('click', function () {
+    speedIdx = (speedIdx + 1) % speeds.length;
+    btnSpeed.textContent = speeds[speedIdx] + '×';
+    btnSpeed.classList.toggle('on', speedIdx !== 1);
+    renderAll();
   });
   btnVol.addEventListener('click', function () {
     volIdx = (volIdx + 1) % vols.length;
     var v = vols[volIdx];
-    btnVol.textContent = v === 0 ? 'Export vol: Mute' : 'Export vol: ' + Math.round(v * 100) + '%';
+    btnVol.textContent = v === 0 ? 'Vol: Mute' : 'Vol: ' + Math.round(v * 100) + '%';
     btnVol.classList.toggle('on', v !== 1.0);
-    draw();
+    renderAll();
   });
   btnAuto.addEventListener('click', function () {
     var first = -1, last = -1;
@@ -885,22 +1766,43 @@
       if (peaks[i] >= 0.08) { if (first < 0) first = i; last = i; }
     }
     if (first >= 0) {
-      start = Math.max(0, (first / peaks.length) * dur - 0.1);
-      end = Math.min(dur, ((last + 1) / peaks.length) * dur + 0.1);
+      start = Math.max(0, (first / peaks.length) * dur - 0.08);
+      end = Math.min(dur, ((last + 1) / peaks.length) * dur + 0.08);
       pos = Math.max(start, Math.min(end, pos));
-      updateReadout(); draw();
+      nextBeatT = pos;
+      renderAll();
     }
   });
   btnReset.addEventListener('click', function () {
-    start = 0; end = dur; pos = 5.25; fadeSec = 0; volIdx = 1;
+    start = 2.40; end = 9.80; pos = 5.25; zoom = 1; viewStart = 0;
+    fadeSec = 0; volIdx = 1; speedIdx = 1; cutOut = false;
+    btnCutOut.classList.remove('on');
     btnFade.textContent = 'Fade: Off'; btnFade.classList.remove('on');
-    btnVol.textContent = 'Export vol: 100%'; btnVol.classList.remove('on');
-    updateReadout(); draw();
+    btnSpeed.textContent = '1×'; btnSpeed.classList.remove('on');
+    btnVol.textContent = 'Vol: 100%'; btnVol.classList.remove('on');
+    renderAll();
   });
 
-  window.addEventListener('resize', draw);
-  updateReadout();
-  draw();
+  function setMode(vid) {
+    videoMode = vid;
+    stageEl.classList.toggle('video-mode', vid);
+    btnModeAudio.classList.toggle('active', !vid);
+    btnModeVideo.classList.toggle('active', vid);
+    renderAll();
+  }
+  btnModeAudio.addEventListener('click', function () { setMode(false); });
+  btnModeVideo.addEventListener('click', function () { setMode(true); });
+
+  cropBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      cropRatio = parseFloat(b.getAttribute('data-ratio'));
+      cropBtns.forEach(function (x) { x.classList.toggle('on', x === b); });
+      renderAll();
+    });
+  });
+
+  window.addEventListener('resize', renderAll);
+  renderAll();
 })();
 </script>
 </body>
