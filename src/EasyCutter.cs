@@ -27,14 +27,14 @@ using WP = global::Windows.Media.MediaProperties;
 
 [assembly: System.Reflection.AssemblyTitle("EasyCutter")]
 [assembly: System.Reflection.AssemblyProduct("EasyCutter")]
-[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
 
 namespace EasyCutter
 {
     static class App
     {
-        public const string Version = "1.6.0";
+        public const string Version = "1.7.0";
         public static readonly Color AccentColor = Color.FromRgb(0xFF, 0xCC, 0x00);
         public static readonly Brush Accent = Freeze(new SolidColorBrush(AccentColor));
         public static readonly Brush AccentHover = Freeze(new SolidColorBrush(Color.FromRgb(0xFF, 0xD8, 0x38)));
@@ -92,6 +92,8 @@ namespace EasyCutter
                         else if (a == "--normalize") opt.Normalize = true;
                         else if (a == "--cut-out") opt.CutOut = true;
                         else if (a == "--rotate" && i + 1 < args.Length) opt.Rotate = ((int.Parse(args[++i], inv) % 360) + 360) % 360;
+                        else if (a == "--flip-h") opt.FlipH = true;
+                        else if (a == "--fast") opt.FastCopy = true;
                         else if (a == "--crop" && i + 1 < args.Length) ParseCrop(args[++i], opt);
                         else if (a == "--max-mb" && i + 1 < args.Length) opt.MaxMB = Math.Max(0, double.Parse(args[++i], inv));
                         else if (a == "--audio-only") opt.AudioOnly = true;
@@ -135,14 +137,16 @@ namespace EasyCutter
                     double pos = Math.Max(0, double.Parse(args[2], inv));
                     string customOut = null;
                     int rot = 0;
+                    bool flipH = false;
                     var cropOpt = new TrimOptions();
                     for (int i = 3; i < args.Length; i++)
                     {
                         if (args[i] == "--out" && i + 1 < args.Length) customOut = args[++i];
                         else if (args[i] == "--rotate" && i + 1 < args.Length) rot = ((int.Parse(args[++i], inv) % 360) + 360) % 360;
+                        else if (args[i] == "--flip-h") flipH = true;
                         else if (args[i] == "--crop" && i + 1 < args.Length) ParseCrop(args[++i], cropOpt);
                     }
-                    string outp = Trimmer.GrabFrame(src, pos, customOut, rot, cropOpt.HasCrop ? cropOpt : null);
+                    string outp = Trimmer.GrabFrame(src, pos, customOut, rot, flipH, cropOpt.HasCrop ? cropOpt : null);
                     Console.WriteLine(outp);
                     return 0;
                 }
@@ -197,6 +201,45 @@ namespace EasyCutter
                 int border = 0x00282828; // COLORREF BGR #282828 (Win11+)
                 DwmSetWindowAttribute(hwnd, 34, ref border, 4);
             };
+        }
+
+        // Safe Windows taskbar progress via ITaskbarList3 (never crashes if shell lacks taskbar COM).
+        [ComImport, Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface ITaskbarList3
+        {
+            [PreserveSig] int HrInit();
+            [PreserveSig] int AddTab(IntPtr hwnd);
+            [PreserveSig] int DeleteTab(IntPtr hwnd);
+            [PreserveSig] int ActivateTab(IntPtr hwnd);
+            [PreserveSig] int SetActiveAlt(IntPtr hwnd);
+            [PreserveSig] int MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool full);
+            [PreserveSig] int SetProgressValue(IntPtr hwnd, ulong done, ulong total);
+            [PreserveSig] int SetProgressState(IntPtr hwnd, int state);
+        }
+        static ITaskbarList3 taskbar;
+        static bool taskbarInit;
+        public static void SetTaskbarProgress(Window w, double frac, bool active)
+        {
+            try
+            {
+                if (!taskbarInit)
+                {
+                    taskbarInit = true;
+                    var t = Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11d0-958A-006097C9A090"));
+                    var obj = t != null ? Activator.CreateInstance(t) as ITaskbarList3 : null;
+                    if (obj != null && obj.HrInit() == 0) taskbar = obj;
+                }
+                if (taskbar == null || w == null) return;
+                IntPtr hwnd = new WindowInteropHelper(w).Handle;
+                if (hwnd == IntPtr.Zero) return;
+                if (!active) taskbar.SetProgressState(hwnd, 0); // TBPF_NOPROGRESS
+                else
+                {
+                    taskbar.SetProgressState(hwnd, 2); // TBPF_NORMAL
+                    taskbar.SetProgressValue(hwnd, (ulong)Math.Round(Clamp(frac, 0, 1) * 1000), 1000);
+                }
+            }
+            catch { taskbar = null; }
         }
 
         public static TextBlock Text(string s, double size, Brush fg)
@@ -379,6 +422,25 @@ namespace EasyCutter
             if (mb < 1024) return mb.ToString(mb >= 100 ? "0" : "0.0", CultureInfo.InvariantCulture) + " MB";
             return (mb / 1024.0).ToString("0.00", CultureInfo.InvariantCulture) + " GB";
         }
+
+        public static string GetClipboardMediaFile()
+        {
+            try
+            {
+                if (Clipboard.ContainsFileDropList())
+                {
+                    var list = Clipboard.GetFileDropList();
+                    if (list != null && list.Count > 0 && File.Exists(list[0])) return list[0];
+                }
+                if (Clipboard.ContainsText())
+                {
+                    string raw = (Clipboard.GetText() ?? "").Trim().Trim('"');
+                    if (raw.Length > 2 && raw.Length < 400 && raw.IndexOf('\n') < 0 && File.Exists(raw)) return raw;
+                }
+            }
+            catch { }
+            return null;
+        }
     }
 
     // ---------- Persistent user preferences (HKCU\Software\EasyCutter) ----------
@@ -542,6 +604,8 @@ namespace EasyCutter
         public bool Normalize = false;  // auto-level loudness (loudnorm / WAV peak)
         public bool CutOut = false;     // true = remove [start..end] and join the rest
         public int Rotate = 0;          // clockwise video rotation: 0, 90, 180, 270
+        public bool FlipH = false;      // horizontal video mirror (hflip)
+        public bool FastCopy = false;   // instant lossless stream copy (-c copy, no re-encode)
         public double CropX = 0, CropY = 0, CropW = 1, CropH = 1; // normalized post-rotation crop rect
         public double MaxMB = 0.0;      // optional target file size cap in MB (e.g. 10 for Discord)
         public bool AudioOnly = false;  // extract audio from video
@@ -596,10 +660,20 @@ namespace EasyCutter
             bool hasSpeed = Math.Abs(opt.Speed - 1.0) > 0.005;
             bool hasLimit = opt.MaxMB > 0.1;
             bool hasRotate = (opt.Rotate == 90 || opt.Rotate == 180 || opt.Rotate == 270);
+            bool hasFlip = opt.FlipH;
             bool hasCrop = opt.HasCrop;
             bool hasFormat = !string.IsNullOrEmpty(opt.Format) && !opt.Format.Equals(srcExtLow, StringComparison.OrdinalIgnoreCase);
             bool customDiffExt = !string.IsNullOrEmpty(opt.CustomOut) && !Path.GetExtension(opt.CustomOut).Equals(srcExtLow, StringComparison.OrdinalIgnoreCase);
             string ff = FindFfmpeg();
+
+            if (opt.FastCopy)
+            {
+                if (hasVol || hasFade || hasSpeed || opt.Normalize || hasLimit || opt.CutOut || hasRotate || hasFlip || hasCrop || hasFormat || customDiffExt || opt.AudioOnly)
+                    throw new Exception("Fast stream copy cannot be combined with filters or format conversion.");
+                if (ff == null)
+                    throw new Exception("Fast stream copy needs ffmpeg.exe next to EasyCutter.exe (or on PATH).");
+                return await Ffmpeg(ff, src, start, end, opt, srcExtLow, progress, ct);
+            }
 
             string wantExt = srcExtLow;
             if (!string.IsNullOrEmpty(opt.CustomOut) && Path.GetExtension(opt.CustomOut).Length > 0)
@@ -609,7 +683,7 @@ namespace EasyCutter
             else if (opt.AudioOnly)
                 wantExt = ff != null ? ".mp3" : ".m4a";
 
-            bool needsEffects = hasVol || hasFade || hasSpeed || opt.Normalize || hasLimit || opt.CutOut || hasRotate || hasCrop;
+            bool needsEffects = hasVol || hasFade || hasSpeed || opt.Normalize || hasLimit || opt.CutOut || hasRotate || hasFlip || hasCrop;
             bool simple = !needsEffects && !opt.AudioOnly && !opt.NoAudio && !hasFormat && !customDiffExt;
 
             if (simple)
@@ -643,14 +717,14 @@ namespace EasyCutter
             }
 
             // Pure C# WAV fallback for volume/fade/normalize/cut-out without ffmpeg
-            if (srcExtLow == ".wav" && !opt.NoAudio && !hasLimit && !hasRotate && !hasCrop && !hasSpeed && (wantExt == ".wav" || wantExt == ""))
+            if (srcExtLow == ".wav" && !opt.NoAudio && !hasLimit && !hasRotate && !hasFlip && !hasCrop && !hasSpeed && (wantExt == ".wav" || wantExt == ""))
             {
                 try { return await TrimWavNative(src, start, end, opt, progress, ct); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception) { }
             }
 
-            // Windows native fallback for AudioOnly (m4a/wav) or NoAudio when no gain/fade/cut-out/rotate/crop/speed needed
+            // Windows native fallback for AudioOnly (m4a/wav) or NoAudio when no gain/fade/cut-out/rotate/flip/crop/speed needed
             if (!needsEffects && (opt.AudioOnly || opt.NoAudio || wantExt == ".mp4" || wantExt == ".m4a" || wantExt == ".wav"))
             {
                 try { return await Windows(src, start, end, opt, progress, wantExt != srcExtLow, ct); }
@@ -663,8 +737,8 @@ namespace EasyCutter
                 throw new Exception("Cut-out mode on " + srcExt + " needs ffmpeg.exe next to EasyCutter.exe (or on PATH).");
             if (hasCrop)
                 throw new Exception("Video cropping needs ffmpeg.exe next to EasyCutter.exe (or on PATH).");
-            if (hasRotate)
-                throw new Exception("Video rotation needs ffmpeg.exe next to EasyCutter.exe (or on PATH).");
+            if (hasRotate || hasFlip)
+                throw new Exception("Video rotation and flip need ffmpeg.exe next to EasyCutter.exe (or on PATH).");
             if (hasSpeed)
                 throw new Exception("Speed adjustment needs ffmpeg.exe next to EasyCutter.exe (or on PATH).");
             if (hasLimit)
@@ -912,6 +986,7 @@ namespace EasyCutter
                 string cropVf = keepVideo ? CropFilter(opt) : null;
                 var vfList = new List<string>();
                 if (rotVf != null) vfList.Add(rotVf);
+                if (keepVideo && opt.FlipH) vfList.Add("hflip");
                 if (cropVf != null) vfList.Add(cropVf);
                 if (hasSpeed) vfList.Add(string.Format(inv, "setpts=(PTS-STARTPTS)/{0:0.###}", speed));
                 if (!isGif)
@@ -934,7 +1009,14 @@ namespace EasyCutter
                 }
 
                 var sb = new StringBuilder();
-                if (doConcat)
+                if (opt.FastCopy)
+                {
+                    sb.AppendFormat(inv, "-hide_banner -nostdin -y -ss {0:0.###} -i \"{1}\" -t {2:0.###} -c copy -avoid_negative_ts make_zero", start, src, len);
+                    if (!keepVideo) sb.Append(" -vn");
+                    if (!keepAudio) sb.Append(" -an");
+                    if (ext == ".mp4" || ext == ".mov" || ext == ".m4v" || ext == ".m4a") sb.Append(" -movflags +faststart");
+                }
+                else if (doConcat)
                 {
                     sb.AppendFormat(inv, "-hide_banner -nostdin -y -i \"{0}\"", src);
                     var fc = new List<string>();
@@ -986,7 +1068,11 @@ namespace EasyCutter
                         sb.Append(" -af \"" + string.Join(",", afList.ToArray()) + "\"");
                 }
 
-                if (ext == ".mp3") sb.Append(" -c:a libmp3lame -q:a 2");
+                if (opt.FastCopy)
+                {
+                    // Stream copy already configured above
+                }
+                else if (ext == ".mp3") sb.Append(" -c:a libmp3lame -q:a 2");
                 else if (ext == ".m4a") sb.Append(" -c:a aac -b:a 192k -movflags +faststart");
                 else if (keepVideo && (ext == ".mp4" || ext == ".mov" || ext == ".m4v"))
                 {
@@ -1040,8 +1126,8 @@ namespace EasyCutter
             }, ct);
         }
 
-        // Instant still frame grab from video at posSec (ffmpeg, optional rotation & crop).
-        public static string GrabFrame(string src, double posSec, string customOut, int rotateDeg, TrimOptions cropOpt)
+        // Instant still frame grab from video at posSec (ffmpeg, optional rotation, flip & crop).
+        public static string GrabFrame(string src, double posSec, string customOut, int rotateDeg, bool flipH, TrimOptions cropOpt)
         {
             string ff = FindFfmpeg();
             if (ff == null) throw new Exception("Frame grab needs ffmpeg.exe next to EasyCutter.exe (or on PATH).");
@@ -1058,6 +1144,7 @@ namespace EasyCutter
             var filters = new List<string>();
             string rot = RotateFilter(rotateDeg);
             if (rot != null) filters.Add(rot);
+            if (flipH) filters.Add("hflip");
             string crop = CropFilter(cropOpt);
             if (crop != null) filters.Add(crop);
             string vf = filters.Count > 0 ? " -vf \"" + string.Join(",", filters.ToArray()) + "\"" : "";
@@ -1077,8 +1164,9 @@ namespace EasyCutter
             return outPath;
         }
 
-        public static string GrabFrame(string src, double posSec, string customOut, int rotateDeg) { return GrabFrame(src, posSec, customOut, rotateDeg, null); }
-        public static string GrabFrame(string src, double posSec, string customOut) { return GrabFrame(src, posSec, customOut, 0, null); }
+        public static string GrabFrame(string src, double posSec, string customOut, int rotateDeg, TrimOptions cropOpt) { return GrabFrame(src, posSec, customOut, rotateDeg, false, cropOpt); }
+        public static string GrabFrame(string src, double posSec, string customOut, int rotateDeg) { return GrabFrame(src, posSec, customOut, rotateDeg, false, null); }
+        public static string GrabFrame(string src, double posSec, string customOut) { return GrabFrame(src, posSec, customOut, 0, false, null); }
 
         // Pure C# 16-bit PCM WAV trimmer with exact volume, peak normalize, fade & cut-out (works without ffmpeg.exe).
         public static Task<string> TrimWavNative(string src, double start, double end, TrimOptions opt, Action<double> progress, CancellationToken ct)
@@ -1433,6 +1521,11 @@ namespace EasyCutter
     {
         public static System.Windows.Media.Imaging.BitmapImage Extract(string src, double duration, int rotateDeg, CancellationToken ct)
         {
+            return Extract(src, duration, rotateDeg, false, ct);
+        }
+
+        public static System.Windows.Media.Imaging.BitmapImage Extract(string src, double duration, int rotateDeg, bool flipH, CancellationToken ct)
+        {
             try
             {
                 string ff = Trimmer.FindFfmpeg();
@@ -1447,7 +1540,7 @@ namespace EasyCutter
                 var fc = new StringBuilder();
                 var joins = new StringBuilder();
                 string rot = Trimmer.RotateFilter(rotateDeg);
-                string rotPre = rot != null ? rot + "," : "";
+                string rotPre = (rot != null ? rot + "," : "") + (flipH ? "hflip," : "");
                 double maxT = Math.Max(0, duration - 0.06);
 
                 for (int i = 0; i < count; i++)
@@ -1565,6 +1658,8 @@ namespace EasyCutter
     {
         public static readonly Geometry Crop = Parse("M3.4,1.2 V8.8 H10.8 M1.2,3.4 H8.8 V10.8");
         public static readonly Geometry Rotate = Parse("M10.4,5.4 A4.4,4.4 0 1,0 9.4,9.6 M10.4,2.2 V5.5 H7.1");
+        public static readonly Geometry Flip = Parse("M6.0,1.4 V10.6 M1.4,8.6 L4.2,3.4 V8.6 Z M10.6,8.6 L7.8,3.4 V8.6 Z");
+        public static readonly Geometry Bolt = Parse("M6.8,1.2 L2.6,6.6 H5.8 L5.0,10.8 L9.4,5.4 H6.2 Z");
         public static readonly Geometry Frame = Parse("M1.2,2.4 H10.8 V9.6 H1.2 Z M6.0,4.8 A1.2,1.2 0 1,1 5.99,4.8");
         public static readonly Geometry CutOut = Parse("M1.6,2.2 H3.6 V9.8 H1.6 M10.4,2.2 H8.4 V9.8 H10.4 M4.8,8.8 L7.2,3.2");
         public static readonly Geometry Loop = Parse("M2.2,5.2 A4.2,4.2 0 0,1 9.6,3.4 M9.6,1.6 V3.8 H7.4 M9.8,6.8 A4.2,4.2 0 0,1 2.4,8.6 M2.4,10.4 V8.2 H4.6");
@@ -2311,6 +2406,7 @@ namespace EasyCutter
         static readonly Pen EdgePen = MakePen(App.Accent, 2);
         static readonly Pen FadePen = MakePen(App.Freeze(new SolidColorBrush(Color.FromArgb(0xB0, App.AccentColor.R, App.AccentColor.G, App.AccentColor.B))), 1.3);
         static readonly Pen TickPen = MakePen(App.Subtle, 1);
+        static readonly Pen HoverPen = MakePen(App.Freeze(new SolidColorBrush(Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF))), 1);
         static readonly Pen PillPen = MakePen(App.Line, 1);
         static readonly Pen PillHotPen = MakePen(App.Accent, 1);
         static readonly Typeface Font = new Typeface(new FontFamily("Consolas, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
@@ -2612,6 +2708,10 @@ namespace EasyCutter
                 if (xa >= Pad && xa <= w - Pad)
                     dc.DrawLine(TickPen, new Point(xa, top), new Point(xa, bot));
             }
+
+            // Precision vertical hover hairline inside track (helps line up clicks & right-click snaps)
+            if (drag == 0 && hovering && hoverHit != 6 && hoverX >= Pad && hoverX <= w - Pad)
+                dc.DrawLine(HoverPen, new Point(hoverX, top + 1), new Point(hoverX, bot - 1));
 
             // Playhead with subtle halo
             double xp = X(Pos);
@@ -2981,7 +3081,7 @@ namespace EasyCutter
         public double Start, End, ClipVol, Fade, MaxMB;
         public double CropX, CropY, CropW, CropH;
         public int OutputMode, RotateDeg, SpeedIdx;
-        public bool Normalize, CutOut;
+        public bool Normalize, CutOut, FlipH, FastCopy;
     }
 
     // ---------- Editor ----------
@@ -2994,7 +3094,7 @@ namespace EasyCutter
         readonly CropOverlay cropOverlay = new CropOverlay();
         readonly Timeline tl = new Timeline();
         readonly TextBlock stageBadgeTxt, stageName, stageSub, stagePlayhead, infoBadge, startLbl, endLbl, durLbl, sizeLbl, clipVolLbl, hudText, statusMain, copyImgLink, copyImgSep, openTrimLink, openTrimSep;
-        readonly Border stageBorder, stageBadge, startChip, endChip, durChip, cropMini, rotateMini, frameMini, cropBar, cropFreeBtn, crop169Btn, crop916Btn, crop11Btn, crop45Btn, optionsPill, optionsDrawer, loopPill, speedPill, cutOutPill, muteBtn, clipMuteBtn, fadePill, outPill, normPill, limitPill, autoTrimPill, setInPill, setOutPill, undoPill, redoPill, resetPill, saveAsPill, saveBtn, zoomPill, infoPill, hudBadge, dropOverlay, helpOverlay, progTrack, progFill;
+        readonly Border stageBorder, stageBadge, startChip, endChip, durChip, cropMini, rotateMini, flipMini, frameMini, cropBar, cropFreeBtn, crop169Btn, crop916Btn, crop11Btn, crop45Btn, optionsPill, optionsDrawer, loopPill, speedPill, cutOutPill, fastPill, muteBtn, clipMuteBtn, fadePill, outPill, normPill, limitPill, autoTrimPill, setInPill, setOutPill, undoPill, redoPill, resetPill, saveAsPill, saveBtn, zoomPill, infoPill, hudBadge, dropOverlay, helpOverlay, progTrack, progFill;
         readonly PlayPauseIcon playIcon = new PlayPauseIcon();
         readonly SpeakerIcon prevVolIcon = new SpeakerIcon(), clipVolIcon = new SpeakerIcon();
         readonly StackPanel timePanel, statusActions, topRight;
@@ -3004,7 +3104,7 @@ namespace EasyCutter
         readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         readonly DispatcherTimer hudTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
 
-        bool playing, busy, broken, canPreview, muted, loop, hasVideo, editingTime, ffmpegPresent, optionsOpen, normalizeAudio, cutOutMode, cropEditing;
+        bool playing, busy, broken, canPreview, muted, loop, hasVideo, editingTime, ffmpegPresent, optionsOpen, normalizeAudio, cutOutMode, cropEditing, flipH, fastCopy;
         FrameworkElement stageAudio;
         Border activeEditChip;
         double previewVol = 0.85, clipVol = 1.0, fadeSec = 0.0, maxMB = 0.0, lastTickPos = -1, currentFadeMul = 1.0;
@@ -3102,14 +3202,17 @@ namespace EasyCutter
             cropMini.Background = App.BadgeBg; cropMini.Height = 25; cropMini.Padding = new Thickness(9, 0, 9, 0); cropMini.Margin = new Thickness(0, 0, 6, 0); cropMini.Visibility = Visibility.Collapsed;
             rotateMini = App.Pill(Icons.Rotate, "Rot", CycleRotate, () => SetRotate(0, true), "Rotate video 90° clockwise (V · right-click reset)");
             rotateMini.Background = App.BadgeBg; rotateMini.Height = 25; rotateMini.Padding = new Thickness(9, 0, 9, 0); rotateMini.Margin = new Thickness(0, 0, 6, 0); rotateMini.Visibility = Visibility.Collapsed;
+            flipMini = App.Pill(Icons.Flip, "Flip", ToggleFlipH, () => { if (flipH) ToggleFlipH(); }, "Mirror video horizontally (H · right-click reset)");
+            flipMini.Background = App.BadgeBg; flipMini.Height = 25; flipMini.Padding = new Thickness(9, 0, 9, 0); flipMini.Margin = new Thickness(0, 0, 6, 0); flipMini.Visibility = Visibility.Collapsed;
             frameMini = App.Pill(Icons.Frame, "Frame", SaveCurrentFrame, CopyCurrentFrameToClipboard, "Save current frame PNG (G · right-click or Ctrl+Shift+C to copy image)");
             frameMini.Background = App.BadgeBg; frameMini.Height = 25; frameMini.Padding = new Thickness(9, 0, 9, 0); frameMini.Margin = new Thickness(0, 0, 6, 0); frameMini.Visibility = Visibility.Collapsed;
-            var openMini = App.Pill("Open", OpenAnotherFile, null, "Open another file (Ctrl+O)");
+            var openMini = App.Pill("Open", OpenAnotherFile, null, "Open another file (Ctrl+O · Ctrl+V paste)");
             openMini.Background = App.BadgeBg; openMini.Height = 25; openMini.Padding = new Thickness(10, 0, 10, 0);
             var helpMini = App.Pill("?", ToggleHelp, null, "Keyboard shortcuts (F1)");
             helpMini.Background = App.BadgeBg; helpMini.Height = 25; helpMini.Padding = new Thickness(9, 0, 9, 0); helpMini.Margin = new Thickness(6, 0, 0, 0);
             topRight.Children.Add(cropMini);
             topRight.Children.Add(rotateMini);
+            topRight.Children.Add(flipMini);
             topRight.Children.Add(frameMini);
             topRight.Children.Add(openMini);
             topRight.Children.Add(helpMini);
@@ -3147,7 +3250,7 @@ namespace EasyCutter
             stage.Children.Add(cropBar);
 
             cropOverlay.DragStarted += PushUndo;
-            cropOverlay.Changed += () => { UpdateCropUi(); UpdateVideoInfoBadge(); UpdateResetVisibility(); UpdateOptionsPill(); };
+            cropOverlay.Changed += () => { ClearFastIfNeeded(); UpdateCropUi(); UpdateVideoInfoBadge(); UpdateOutputPills(); };
             cropOverlay.DoubleReset += ResetCropAction;
 
             hudText = App.Text("", 12.5, Brushes.White); hudText.FontWeight = FontWeights.SemiBold;
@@ -3251,7 +3354,7 @@ namespace EasyCutter
             optionsDrawer = new Border
             {
                 Background = App.Surface, BorderBrush = App.Line, BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 8, 12, 8),
+                CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 8, 10, 8),
                 Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed
             };
             var drawerStack = new StackPanel();
@@ -3263,13 +3366,14 @@ namespace EasyCutter
             row1.Children.Add(expTag);
 
             autoTrimPill = App.Pill("Auto-trim", AutoTrimSilence, null, "Auto-trim leading & trailing silence from waveform (T)");
+            autoTrimPill.Padding = new Thickness(8, 0, 8, 0);
             DockPanel.SetDock(autoTrimPill, Dock.Right);
             row1.Children.Add(autoTrimPill);
 
             var expControls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var cvTitle = App.Text("Vol", 12, App.Muted); cvTitle.Margin = new Thickness(0, 0, 3, 0);
+            var cvTitle = App.Text("Vol", 11.5, App.Muted); cvTitle.Margin = new Thickness(0, 0, 2, 0);
             clipMuteBtn = MakeIconButton(clipVolIcon, ToggleClipMute, "Mute / restore exported clip volume");
-            clipVolSlider = new MiniSlider(80)
+            clipVolSlider = new MiniSlider(56)
             {
                 Min = 0, Max = 2, Value = 1.0, DefaultValue = 1.0, SnapValue = 1.0, SnapThreshold = 0.08, WheelStep = 0.05,
                 FillBrush = Brushes.White,
@@ -3279,24 +3383,29 @@ namespace EasyCutter
             clipVolSlider.ValueChanged += v =>
             {
                 clipVol = Math.Round(v * 20) / 20.0;
+                ClearFastIfNeeded();
                 UpdateClipVolUi();
+                UpdateOutputPills();
                 ApplyAudioVolume();
                 ShowHud((clipVol <= 0.005 ? "Export vol: Muted" : "Export vol: " + ((int)Math.Round(clipVol * 100)) + "%") + EffectsWarning());
             };
-            clipVolLbl = App.Text("100%", 11.5, App.Muted); clipVolLbl.Width = 36; clipVolLbl.FontFamily = new FontFamily("Consolas, Segoe UI");
+            clipVolLbl = App.Text("100%", 11, App.Muted); clipVolLbl.Width = 30; clipVolLbl.FontFamily = new FontFamily("Consolas, Segoe UI");
 
             fadePill = App.Pill("Fade: Off", CycleFade, () => { PushUndo(); fadeSec = 0; UpdateOutputPills(); ShowHud("Fade: Off"); }, "Fade in & out on export + live preview (F · right-click off)");
-            fadePill.Margin = new Thickness(6, 0, 0, 0);
+            fadePill.Margin = new Thickness(4, 0, 0, 0); fadePill.Padding = new Thickness(7, 0, 7, 0);
 
             outPill = App.Pill("Original", CycleOutputMode, () => { PushUndo(); outputMode = 0; UpdateOutputPills(); ApplyAudioVolume(); UpdateTimes(); ShowHud("Output: Original"); }, "Export mode / format (right-click to reset)");
-            outPill.Margin = new Thickness(6, 0, 0, 0);
+            outPill.Margin = new Thickness(4, 0, 0, 0); outPill.Padding = new Thickness(7, 0, 7, 0);
 
             normPill = App.Pill("Norm", ToggleNormalize, null, "Auto-level loudness on export (N)");
-            normPill.Margin = new Thickness(6, 0, 0, 0);
+            normPill.Margin = new Thickness(4, 0, 0, 0); normPill.Padding = new Thickness(7, 0, 7, 0);
 
             limitPill = App.Pill("Limit", CycleSizeLimit, () => { PushUndo(); maxMB = 0; UpdateOutputPills(); UpdateTimes(); ShowHud("Size limit: Off"); }, "Compress video to fit Discord 10 MB or 25 MB limit (D · right-click off)");
-            limitPill.Margin = new Thickness(6, 0, 0, 0);
+            limitPill.Margin = new Thickness(4, 0, 0, 0); limitPill.Padding = new Thickness(7, 0, 7, 0);
             limitPill.Visibility = Visibility.Collapsed;
+
+            fastPill = App.Pill(Icons.Bolt, "Fast", ToggleFastCopy, null, "Instant lossless stream copy — zero re-encode, snaps to keyframe (K)");
+            fastPill.Margin = new Thickness(4, 0, 0, 0); fastPill.Padding = new Thickness(7, 0, 7, 0);
 
             expControls.Children.Add(cvTitle);
             expControls.Children.Add(clipMuteBtn);
@@ -3306,6 +3415,7 @@ namespace EasyCutter
             expControls.Children.Add(outPill);
             expControls.Children.Add(normPill);
             expControls.Children.Add(limitPill);
+            expControls.Children.Add(fastPill);
             row1.Children.Add(expControls);
 
             // Divider between Row 1 and Row 2
@@ -3471,8 +3581,8 @@ namespace EasyCutter
         {
             var t = App.Text(label, 9.5, App.Subtle);
             t.FontWeight = FontWeights.Bold;
-            t.Width = 48;
-            t.Margin = new Thickness(0, 0, 8, 0);
+            t.Width = 42;
+            t.Margin = new Thickness(0, 0, 6, 0);
             return t;
         }
 
@@ -3594,10 +3704,10 @@ namespace EasyCutter
             right.Children.Add(rh);
             string[,] rightRows = {
                 { "I / O", "Set start / end at playhead" },
-                { "X · T · N · D", "Cut out · Auto · Norm · Cap" },
-                { "C · V · G", "Crop · Rotate 90° · Frame PNG" },
+                { "X · K · T · N · D", "Cut · Fast copy · Auto · Norm · Cap" },
+                { "C · V · H · G", "Crop · Rotate · Flip · Frame PNG" },
                 { "E · F · L", "Options · Fade · Loop" },
-                { "PgUp / PgDn", "Prev / next file in folder" },
+                { "PgUp / PgDn", "Prev / next file  (Ctrl+V paste)" },
                 { "Ctrl+Z / Y", "Undo / Redo  (R = Reset)" },
                 { "Enter / Ctrl+S", "Save  (Ctrl+Shift+C copy img)" }
             };
@@ -3654,12 +3764,14 @@ namespace EasyCutter
         {
             var active = new List<string>();
             if (cutOutMode) active.Add("Cut out");
+            if (fastCopy) active.Add("Fast copy");
             if (Math.Abs(clipVol - 1.0) > 0.005) active.Add("Vol " + (clipVol <= 0.005 ? "Mute" : ((int)Math.Round(clipVol * 100)) + "%"));
             if (fadeSec > 0.005) active.Add("Fade " + fadeSec.ToString("0.#", CultureInfo.InvariantCulture) + "s");
             if (outputMode != 0) active.Add(App.GetPillText(outPill));
             if (normalizeAudio) active.Add("Norm");
             if (hasVideo && cropOverlay.HasCrop) active.Add("Crop");
             if (hasVideo && rotateDeg != 0) active.Add(rotateDeg + "°");
+            if (hasVideo && flipH) active.Add("Flip");
             if (hasVideo && maxMB > 0.1 && outputMode != 1 && outputMode != 3) active.Add("≤" + ((int)maxMB) + " MB");
             if (loop) active.Add("Loop");
             if (speedIdx != 2) active.Add(Speeds[speedIdx].ToString("0.##", CultureInfo.InvariantCulture) + "×");
@@ -3677,7 +3789,8 @@ namespace EasyCutter
             {
                 PushUndo();
                 cropOverlay.ApplyAspect(ratio);
-                UpdateCropUi(); UpdateVideoInfoBadge(); UpdateResetVisibility(); UpdateOptionsPill();
+                ClearFastIfNeeded();
+                UpdateCropUi(); UpdateVideoInfoBadge(); UpdateOutputPills();
                 ShowHud("Crop: " + label);
             }, null, "Crop aspect ratio " + label);
             b.Height = 24; b.Padding = new Thickness(8, 0, 8, 0);
@@ -3763,10 +3876,11 @@ namespace EasyCutter
             video.Visibility = Visibility.Hidden; video.Background = null; video.LayoutTransform = Transform.Identity;
             cropMini.Visibility = Visibility.Collapsed;
             rotateMini.Visibility = Visibility.Collapsed;
+            flipMini.Visibility = Visibility.Collapsed;
             frameMini.Visibility = Visibility.Collapsed;
             stage.Background = App.StageBg; stageBorder.Background = App.StageBg;
             stage.Cursor = Cursors.Hand;
-            clipVol = 1.0; fadeSec = 0.0; outputMode = 0; normalizeAudio = false; cutOutMode = false; rotateDeg = 0; maxMB = 0.0; speedIdx = 2;
+            clipVol = 1.0; fadeSec = 0.0; outputMode = 0; normalizeAudio = false; cutOutMode = false; rotateDeg = 0; flipH = false; fastCopy = false; maxMB = 0.0; speedIdx = 2;
             undo.Clear(); redo.Clear();
             clipVolSlider.SetValue(1.0);
             UpdateClipVolUi();
@@ -3826,7 +3940,7 @@ namespace EasyCutter
             if (waveCts != null) { try { waveCts.Cancel(); waveCts.Dispose(); } catch { } waveCts = null; }
         }
 
-        void StartFilmstripLoad(string file, double dur, int rot)
+        void StartFilmstripLoad(string file, double dur, int rot, bool flip)
         {
             CancelFilmstrip();
             if (!ffmpegPresent || dur <= 0.1) return;
@@ -3834,7 +3948,7 @@ namespace EasyCutter
             var token = filmCts.Token;
             Task.Run(() =>
             {
-                var strip = Filmstrip.Extract(file, dur, rot, token);
+                var strip = Filmstrip.Extract(file, dur, rot, flip, token);
                 if (strip == null || token.IsCancellationRequested) return;
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
@@ -3878,8 +3992,9 @@ namespace EasyCutter
                 infoPill.Visibility = Visibility.Visible;
                 cropMini.Visibility = Visibility.Visible;
                 rotateMini.Visibility = Visibility.Visible;
+                flipMini.Visibility = Visibility.Visible;
                 frameMini.Visibility = Visibility.Visible;
-                StartFilmstripLoad(src, dur, rotateDeg);
+                StartFilmstripLoad(src, dur, rotateDeg, flipH);
                 if (WindowState == WindowState.Normal)
                 {
                     var wa = SystemParameters.WorkArea;
@@ -4116,12 +4231,13 @@ namespace EasyCutter
         {
             if (announce) PushUndo();
             speedIdx = idx;
+            ClearFastIfNeeded();
             double sp = Speeds[speedIdx];
             if (canPreview) me.SpeedRatio = sp;
             string lbl = sp.ToString("0.##", CultureInfo.InvariantCulture) + "×";
             App.SetPillActive(speedPill, speedIdx != 2, lbl);
+            UpdateOutputPills();
             UpdateTimes();
-            UpdateOptionsPill();
             if (announce) ShowHud("Speed " + lbl + (speedIdx != 2 && !ffmpegPresent ? "  ·  needs ffmpeg.exe to export" : ""));
         }
 
@@ -4137,8 +4253,10 @@ namespace EasyCutter
         {
             PushUndo();
             clipVol = clipVol > 0.005 ? 0.0 : 1.0;
+            ClearFastIfNeeded();
             clipVolSlider.SetValue(clipVol);
             UpdateClipVolUi();
+            UpdateOutputPills();
             ApplyAudioVolume();
             ShowHud((clipVol <= 0.005 ? "Export vol: Muted" : "Export vol: 100%") + EffectsWarning());
         }
@@ -4183,6 +4301,7 @@ namespace EasyCutter
             int idx = 0;
             for (int i = 0; i < Fades.Length; i++) if (Math.Abs(Fades[i] - fadeSec) < 0.01) { idx = i; break; }
             fadeSec = Fades[(idx + 1) % Fades.Length];
+            ClearFastIfNeeded();
             UpdateOutputPills();
             ShowHud((fadeSec > 0 ? "Fade " + fadeSec.ToString("0.#", CultureInfo.InvariantCulture) + "s" : "Fade: Off") + (fadeSec > 0 ? EffectsWarning() : ""));
         }
@@ -4191,6 +4310,7 @@ namespace EasyCutter
         {
             PushUndo();
             cutOutMode = !cutOutMode;
+            ClearFastIfNeeded();
             // If user turns on Cut out while full file is selected, create a handy middle range automatically
             if (cutOutMode && tl.Start < 0.02 && Math.Abs(tl.End - tl.Duration) < 0.02 && tl.Duration > 0.4)
             {
@@ -4202,6 +4322,66 @@ namespace EasyCutter
             ShowHud(cutOutMode ? "Cut out middle (removes selection)" + EffectsWarning() : "Keep selection");
         }
 
+        bool HasReencodeFilter()
+        {
+            if (Math.Abs(clipVol - 1.0) > 0.005 || fadeSec > 0.005 || speedIdx != 2 || normalizeAudio || cutOutMode) return true;
+            if (hasVideo)
+            {
+                if (rotateDeg != 0 || flipH || cropOverlay.HasCrop || maxMB > 0.1 || outputMode == 1 || outputMode == 3) return true;
+            }
+            else if (outputMode != 0) return true;
+            return false;
+        }
+
+        void ClearFastIfNeeded()
+        {
+            if (fastCopy && HasReencodeFilter()) fastCopy = false;
+        }
+
+        void ToggleFastCopy()
+        {
+            if (!fastCopy)
+            {
+                if (HasReencodeFilter())
+                {
+                    ShowHud("Fast copy needs no filters (press R to reset)");
+                    return;
+                }
+                PushUndo();
+                fastCopy = true;
+                UpdateOutputPills();
+                ShowHud("Fast copy: On (lossless, keyframe snap)" + (ffmpegPresent ? "" : "  ·  needs ffmpeg.exe"));
+            }
+            else
+            {
+                PushUndo();
+                fastCopy = false;
+                UpdateOutputPills();
+                ShowHud("Fast copy: Off (frame-exact re-encode)");
+            }
+        }
+
+        void ApplyVideoTransform()
+        {
+            if (rotateDeg == 0 && !flipH) { video.LayoutTransform = Transform.Identity; return; }
+            var tg = new TransformGroup();
+            if (rotateDeg != 0) tg.Children.Add(new RotateTransform(rotateDeg));
+            if (flipH) tg.Children.Add(new ScaleTransform(-1, 1));
+            video.LayoutTransform = tg;
+        }
+
+        void ToggleFlipH()
+        {
+            if (!hasVideo) return;
+            PushUndo();
+            flipH = !flipH;
+            ClearFastIfNeeded();
+            ApplyVideoTransform();
+            UpdateOutputPills();
+            StartFilmstripLoad(src, tl.Duration, rotateDeg, flipH);
+            ShowHud((flipH ? "Flipped horizontally" : "Flip: Off") + (flipH && !ffmpegPresent ? "  ·  needs ffmpeg.exe to export" : ""));
+        }
+
         void CycleRotate() { SetRotate((rotateDeg + 90) % 360, true); }
 
         void SetRotate(int deg, bool announce)
@@ -4209,12 +4389,13 @@ namespace EasyCutter
             if (!hasVideo) return;
             if (announce) PushUndo();
             rotateDeg = ((deg % 360) + 360) % 360;
-            video.LayoutTransform = rotateDeg == 0 ? Transform.Identity : new RotateTransform(rotateDeg);
+            ClearFastIfNeeded();
+            ApplyVideoTransform();
             if (announce && cropOverlay.HasCrop) cropOverlay.ResetCrop();
             UpdateVideoInfoBadge();
             UpdateCropUi();
             UpdateOutputPills();
-            StartFilmstripLoad(src, tl.Duration, rotateDeg);
+            StartFilmstripLoad(src, tl.Duration, rotateDeg, flipH);
             if (announce) ShowHud((rotateDeg == 0 ? "Rotation: 0°" : "Rotate " + rotateDeg + "°") + (rotateDeg != 0 && !ffmpegPresent ? "  ·  needs ffmpeg.exe to export" : ""));
         }
 
@@ -4250,6 +4431,7 @@ namespace EasyCutter
         {
             PushUndo();
             normalizeAudio = !normalizeAudio;
+            ClearFastIfNeeded();
             UpdateOutputPills();
             ShowHud((normalizeAudio ? "Normalize: On" : "Normalize: Off") + (normalizeAudio ? EffectsWarning() : ""));
         }
@@ -4261,6 +4443,7 @@ namespace EasyCutter
             int idx = 0;
             for (int i = 0; i < Limits.Length; i++) if (Math.Abs(Limits[i] - maxMB) < 0.1) { idx = i; break; }
             maxMB = Limits[(idx + 1) % Limits.Length];
+            ClearFastIfNeeded();
             UpdateOutputPills();
             UpdateTimes();
             ShowHud(maxMB > 0.1 ? "Fit under " + ((int)maxMB) + " MB (Discord)" + (ffmpegPresent ? "" : "  ·  needs ffmpeg.exe") : "Size limit: Off");
@@ -4298,16 +4481,17 @@ namespace EasyCutter
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {
-                if (rotateDeg != 0)
+                if (rotateDeg != 0 || flipH)
                 {
                     var tg = new TransformGroup();
                     tg.Children.Add(new TranslateTransform(-w / 2.0, -h / 2.0));
-                    tg.Children.Add(new RotateTransform(rotateDeg));
+                    if (rotateDeg != 0) tg.Children.Add(new RotateTransform(rotateDeg));
+                    if (flipH) tg.Children.Add(new ScaleTransform(-1, 1));
                     tg.Children.Add(new TranslateTransform(rw / 2.0, rh / 2.0));
                     dc.PushTransform(tg);
                 }
                 dc.DrawVideo(me, new Rect(0, 0, w, h));
-                if (rotateDeg != 0) dc.Pop();
+                if (rotateDeg != 0 || flipH) dc.Pop();
             }
             rtb.Render(dv);
             if (cropOverlay.HasCrop)
@@ -4333,8 +4517,9 @@ namespace EasyCutter
                 if (ffmpegPresent)
                 {
                     int rot = rotateDeg;
+                    bool fh = flipH;
                     var cropOpt = cropOverlay.HasCrop ? new TrimOptions { CropX = cropOverlay.CropX, CropY = cropOverlay.CropY, CropW = cropOverlay.CropW, CropH = cropOverlay.CropH } : null;
-                    outp = await Task.Run(() => Trimmer.GrabFrame(file, pos, null, rot, cropOpt));
+                    outp = await Task.Run(() => Trimmer.GrabFrame(file, pos, null, rot, fh, cropOpt));
                 }
                 else
                 {
@@ -4419,6 +4604,7 @@ namespace EasyCutter
             PushUndo();
             int maxModes = hasVideo ? (ffmpegPresent ? 4 : 3) : (1 + AudioConvertTargets().Length);
             outputMode = (outputMode + 1) % maxModes;
+            ClearFastIfNeeded();
             UpdateOutputPills();
             ApplyAudioVolume();
             UpdateTimes();
@@ -4442,11 +4628,14 @@ namespace EasyCutter
             }
             App.SetPillActive(outPill, outputMode != 0, outLabel);
             App.SetPillActive(normPill, normalizeAudio, "Norm");
-            App.SetPillActive(cutOutPill, cutOutMode, cutOutMode ? "Cut out" : "Cut out");
+            App.SetPillActive(cutOutPill, cutOutMode, "Cut out");
+            App.SetPillActive(fastPill, fastCopy, "Fast");
             tl.CutOut = cutOutMode;
-            if (!busy) ((TextBlock)saveBtn.Child).Text = cutOutMode ? "Save cut" : "Save trim";
+            if (!busy) ((TextBlock)saveBtn.Child).Text = fastCopy ? "Fast save" : (cutOutMode ? "Save cut" : "Save trim");
             App.SetPillActive(rotateMini, rotateDeg != 0, rotateDeg == 0 ? "Rot" : rotateDeg + "°");
             if (rotateDeg == 0) rotateMini.Background = App.BadgeBg;
+            App.SetPillActive(flipMini, flipH, "Flip");
+            if (!flipH) flipMini.Background = App.BadgeBg;
             bool showLimit = hasVideo && outputMode != 1 && outputMode != 3;
             limitPill.Visibility = showLimit ? Visibility.Visible : Visibility.Collapsed;
             bool limitOn = showLimit && maxMB > 0.1;
@@ -4499,7 +4688,7 @@ namespace EasyCutter
 
         void UpdateResetVisibility()
         {
-            bool modified = tl.Start > 0.01 || Math.Abs(tl.End - tl.Duration) > 0.01 || Math.Abs(clipVol - 1.0) > 0.005 || fadeSec > 0.005 || outputMode != 0 || normalizeAudio || cutOutMode || rotateDeg != 0 || cropOverlay.HasCrop || speedIdx != 2 || maxMB > 0.1;
+            bool modified = tl.Start > 0.01 || Math.Abs(tl.End - tl.Duration) > 0.01 || Math.Abs(clipVol - 1.0) > 0.005 || fadeSec > 0.005 || outputMode != 0 || normalizeAudio || cutOutMode || fastCopy || rotateDeg != 0 || flipH || cropOverlay.HasCrop || speedIdx != 2 || maxMB > 0.1;
             resetPill.Visibility = modified ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -4574,13 +4763,14 @@ namespace EasyCutter
                 Start = tl.Start, End = tl.End, ClipVol = clipVol, Fade = fadeSec,
                 CropX = cropOverlay.CropX, CropY = cropOverlay.CropY, CropW = cropOverlay.CropW, CropH = cropOverlay.CropH,
                 OutputMode = outputMode, Normalize = normalizeAudio, CutOut = cutOutMode,
-                RotateDeg = rotateDeg, SpeedIdx = speedIdx, MaxMB = maxMB
+                RotateDeg = rotateDeg, FlipH = flipH, FastCopy = fastCopy, SpeedIdx = speedIdx, MaxMB = maxMB
             };
         }
 
         void RestoreState(EditState st)
         {
             int prevRot = rotateDeg;
+            bool prevFlip = flipH;
             tl.Start = App.Clamp(st.Start, 0, tl.Duration);
             tl.End = App.Clamp(st.End, Math.Min(tl.Duration, tl.Start + 0.05), tl.Duration);
             clipVol = st.ClipVol;
@@ -4589,14 +4779,16 @@ namespace EasyCutter
             normalizeAudio = st.Normalize;
             cutOutMode = st.CutOut;
             rotateDeg = st.RotateDeg;
+            flipH = st.FlipH;
+            fastCopy = st.FastCopy;
             speedIdx = st.SpeedIdx >= 0 && st.SpeedIdx < Speeds.Length ? st.SpeedIdx : 2;
             maxMB = st.MaxMB;
             cropOverlay.CropX = st.CropX; cropOverlay.CropY = st.CropY;
             cropOverlay.CropW = st.CropW > 0.05 ? st.CropW : 1.0;
             cropOverlay.CropH = st.CropH > 0.05 ? st.CropH : 1.0;
             cropOverlay.InvalidateVisual();
-            video.LayoutTransform = rotateDeg == 0 ? Transform.Identity : new RotateTransform(rotateDeg);
-            if (hasVideo && rotateDeg != prevRot) StartFilmstripLoad(src, tl.Duration, rotateDeg);
+            ApplyVideoTransform();
+            if (hasVideo && (rotateDeg != prevRot || flipH != prevFlip)) StartFilmstripLoad(src, tl.Duration, rotateDeg, flipH);
             clipVolSlider.SetValue(clipVol);
             if (canPreview) me.SpeedRatio = Speeds[speedIdx];
             App.SetPillActive(speedPill, speedIdx != 2, Speeds[speedIdx].ToString("0.##", CultureInfo.InvariantCulture) + "×");
@@ -4620,7 +4812,8 @@ namespace EasyCutter
                     && Math.Abs(prev.CropX - cur.CropX) < 0.001 && Math.Abs(prev.CropY - cur.CropY) < 0.001
                     && Math.Abs(prev.CropW - cur.CropW) < 0.001 && Math.Abs(prev.CropH - cur.CropH) < 0.001
                     && prev.OutputMode == cur.OutputMode && prev.Normalize == cur.Normalize && prev.CutOut == cur.CutOut
-                    && prev.RotateDeg == cur.RotateDeg && prev.SpeedIdx == cur.SpeedIdx && Math.Abs(prev.MaxMB - cur.MaxMB) < 0.01)
+                    && prev.RotateDeg == cur.RotateDeg && prev.FlipH == cur.FlipH && prev.FastCopy == cur.FastCopy
+                    && prev.SpeedIdx == cur.SpeedIdx && Math.Abs(prev.MaxMB - cur.MaxMB) < 0.01)
                     return;
             }
             undo.Add(cur);
@@ -4651,12 +4844,13 @@ namespace EasyCutter
         {
             PushUndo();
             int prevRot = rotateDeg;
+            bool prevFlip = flipH;
             tl.Start = 0; tl.End = tl.Duration;
-            clipVol = 1.0; fadeSec = 0.0; outputMode = 0; normalizeAudio = false; cutOutMode = false; rotateDeg = 0; speedIdx = 2; maxMB = 0.0;
+            clipVol = 1.0; fadeSec = 0.0; outputMode = 0; normalizeAudio = false; cutOutMode = false; rotateDeg = 0; flipH = false; fastCopy = false; speedIdx = 2; maxMB = 0.0;
             if (cropEditing) SetCropEditing(false);
             cropOverlay.ResetCrop();
-            video.LayoutTransform = Transform.Identity;
-            if (hasVideo && prevRot != 0) StartFilmstripLoad(src, tl.Duration, 0);
+            ApplyVideoTransform();
+            if (hasVideo && (prevRot != 0 || prevFlip)) StartFilmstripLoad(src, tl.Duration, 0, false);
             if (canPreview) me.SpeedRatio = 1.0;
             App.SetPillActive(speedPill, false, "1×");
             clipVolSlider.SetValue(1.0);
@@ -4732,6 +4926,11 @@ namespace EasyCutter
                     case Key.Y: Redo(); e.Handled = true; return;
                     case Key.S: if (shift) SaveAs(); else Save(null); e.Handled = true; return;
                     case Key.O: OpenAnotherFile(); e.Handled = true; return;
+                    case Key.V:
+                        string pasted = App.GetClipboardMediaFile();
+                        if (pasted != null) LoadFile(pasted);
+                        else ShowHud("No file on clipboard");
+                        e.Handled = true; return;
                     case Key.C:
                         if (shift && hasVideo) { CopyCurrentFrameToClipboard(); e.Handled = true; }
                         else if (lastSaved != null) { CopySavedFile(); e.Handled = true; }
@@ -4782,8 +4981,10 @@ namespace EasyCutter
                 case Key.D: CycleSizeLimit(); break;
                 case Key.T: AutoTrimSilence(); break;
                 case Key.X: ToggleCutOut(); break;
+                case Key.K: ToggleFastCopy(); break;
                 case Key.C: ToggleCropEdit(); break;
                 case Key.V: CycleRotate(); break;
+                case Key.H: ToggleFlipH(); break;
                 case Key.G: SaveCurrentFrame(); break;
                 case Key.PageUp: OpenSiblingFile(-1); break;
                 case Key.PageDown: OpenSiblingFile(1); break;
@@ -4877,13 +5078,14 @@ namespace EasyCutter
 
         TrimOptions BuildTrimOptions(string customOut)
         {
-            var opt = new TrimOptions { Volume = clipVol, Fade = fadeSec, Speed = Speeds[speedIdx], Normalize = normalizeAudio, CutOut = cutOutMode, CustomOut = customOut };
+            var opt = new TrimOptions { Volume = clipVol, Fade = fadeSec, Speed = Speeds[speedIdx], Normalize = normalizeAudio, CutOut = cutOutMode, FastCopy = fastCopy, CustomOut = customOut };
             if (hasVideo)
             {
                 if (outputMode == 1) opt.AudioOnly = true;
                 else if (outputMode == 2) opt.NoAudio = true;
                 else if (outputMode == 3) opt.Format = ".gif";
                 if (rotateDeg != 0 && outputMode != 1) opt.Rotate = rotateDeg;
+                if (flipH && outputMode != 1) opt.FlipH = true;
                 if (cropOverlay.HasCrop && outputMode != 1)
                 {
                     opt.CropX = cropOverlay.CropX; opt.CropY = cropOverlay.CropY;
@@ -4919,7 +5121,8 @@ namespace EasyCutter
             label.Text = "Cancel";
             progFill.Width = 0;
             progTrack.Visibility = Visibility.Visible;
-            string rangeText = (cutOutMode ? "Cutting " : "Trimming ") + App.Fmt(tl.Start) + " → " + App.Fmt(tl.End);
+            App.SetTaskbarProgress(this, 0, true);
+            string rangeText = (fastCopy ? "Fast copying " : (cutOutMode ? "Cutting " : "Trimming ")) + App.Fmt(tl.Start) + " → " + App.Fmt(tl.End);
             SetStatus(rangeText + "…", false);
             var opt = BuildTrimOptions(customOut);
             try
@@ -4929,12 +5132,13 @@ namespace EasyCutter
                     if (!busy) return;
                     double c = App.Clamp(p, 0, 1);
                     progFill.Width = Math.Max(0, progTrack.ActualWidth * c);
+                    App.SetTaskbarProgress(this, c, true);
                     statusMain.Text = rangeText + "…  " + ((int)(c * 100)) + "%";
                 }));
                 lastSaved = await Worker(tl.Start, tl.End, opt, prog);
                 progTrack.Visibility = Visibility.Collapsed;
                 SetStatus(FormatSavedSummary(lastSaved), true);
-                ShowHud("Saved!");
+                ShowHud(fastCopy ? "Fast saved!" : "Saved!");
             }
             catch (Exception ex)
             {
@@ -4942,7 +5146,11 @@ namespace EasyCutter
                 if (workerCanceled) { DefaultStatus(); ShowHud("Cancelled"); }
                 else SetStatus(ex.Message, false);
             }
-            label.Text = cutOutMode ? "Save cut" : "Save trim";
+            finally
+            {
+                App.SetTaskbarProgress(this, 0, false);
+            }
+            label.Text = fastCopy ? "Fast save" : (cutOutMode ? "Save cut" : "Save trim");
             busy = false;
         }
 
@@ -4972,6 +5180,8 @@ namespace EasyCutter
                 if (opt.Normalize) sb.Append(" --normalize");
                 if (opt.CutOut) sb.Append(" --cut-out");
                 if (opt.Rotate != 0) sb.AppendFormat(inv, " --rotate {0}", opt.Rotate);
+                if (opt.FlipH) sb.Append(" --flip-h");
+                if (opt.FastCopy) sb.Append(" --fast");
                 if (opt.HasCrop) sb.AppendFormat(inv, " --crop {0:0.####},{1:0.####},{2:0.####},{3:0.####}", opt.CropX, opt.CropY, opt.CropW, opt.CropH);
                 if (opt.MaxMB > 0.1) sb.AppendFormat(inv, " --max-mb {0:0.##}", opt.MaxMB);
                 if (opt.AudioOnly) sb.Append(" --audio-only");
@@ -5068,7 +5278,7 @@ namespace EasyCutter
             };
             var dzTitle = App.Text("Drop audio or video here", 15, Brushes.White);
             dzTitle.FontWeight = FontWeights.SemiBold; dzTitle.HorizontalAlignment = HorizontalAlignment.Center;
-            var dzSub = App.Text("Click to browse (Ctrl+O)  ·  Right-click any file → Trim File", 12, App.Muted);
+            var dzSub = App.Text("Click to browse (Ctrl+O)  ·  Paste file (Ctrl+V)  ·  Right-click → Trim File", 11.8, App.Muted);
             dzSub.HorizontalAlignment = HorizontalAlignment.Center; dzSub.Margin = new Thickness(0, 4, 0, 0);
             dzInner.Children.Add(dzIconWrap);
             dzInner.Children.Add(dzTitle);
@@ -5130,6 +5340,11 @@ namespace EasyCutter
                 bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
                 if (e.Key == Key.Escape) { Close(); e.Handled = true; }
                 else if (ctrl && e.Key == Key.O) { OpenFile(); e.Handled = true; }
+                else if (ctrl && e.Key == Key.V)
+                {
+                    string pasted = App.GetClipboardMediaFile();
+                    if (pasted != null) { Open(pasted); e.Handled = true; }
+                }
                 else if (e.Key >= Key.D1 && e.Key <= Key.D4 && !ctrl)
                 {
                     var rec = Prefs.GetRecent();

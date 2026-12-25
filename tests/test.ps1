@@ -319,8 +319,10 @@ Check 'video --rotate 90 produces 360x640 mp4' $rotVidOk
 
 # Filmstrip extraction test (fast single-pass ffmpeg hstack -> 1120x64 frozen BitmapImage)
 $fsType = $asm.GetType('EasyCutter.Filmstrip')
-$fsImg = $fsType.GetMethod('Extract', $sbf).Invoke($null, @("$tmp\v.mp4", [double]10.0, [int]0, [Threading.CancellationToken]::None))
+$fsImg = $fsType.GetMethod('Extract', $sbf, $null, @([string], [double], [int], [Threading.CancellationToken]), $null).Invoke($null, @("$tmp\v.mp4", [double]10.0, [int]0, [Threading.CancellationToken]::None))
 Check 'filmstrip extracts frozen 1120x64 video strip' ($fsImg -ne $null -and $fsImg.IsFrozen -and $fsImg.PixelWidth -eq 1120 -and $fsImg.PixelHeight -eq 64)
+$fsFlip = $fsType.GetMethod('Extract', $sbf, $null, @([string], [double], [int], [bool], [Threading.CancellationToken]), $null).Invoke($null, @("$tmp\v.mp4", [double]10.0, [int]0, [bool]$true, [Threading.CancellationToken]::None))
+Check 'filmstrip flipH extracts frozen 1120x64 strip' ($fsFlip -ne $null -and $fsFlip.IsFrozen -and $fsFlip.PixelWidth -eq 1120 -and $fsFlip.PixelHeight -eq 64)
 
 function GetPngDims($path) {
     if (-not $path -or -not (Test-Path $path)) { return @(0, 0) }
@@ -359,6 +361,33 @@ Check ("--speed 0.5 mp4 2s -> {0:0.00}s" -f $mSpS.Dur) ([Math]::Abs($mSpS.Dur - 
 $spCut = (& $exe --trim "$tmp\a.mp3" 3 7 --cut-out --speed 2.0 --out "$tmp\cut_speed2x.mp3" | Select-Object -Last 1)
 $mSpC = if ($spCut -and (Test-Path $spCut)) { GetAudioMetrics $spCut } else { @{ Dur = 0 } }
 Check ("--cut-out --speed 2.0 mp3 6s kept -> {0:0.00}s" -f $mSpC.Dur) ([Math]::Abs($mSpC.Dur - 3.0) -lt 0.25)
+
+# Fast lossless stream copy (--fast on mp3, mp4, --no-audio, and incompatible-filter guard)
+$fastMp3 = (& $exe --trim "$tmp\a.mp3" 1 5 --fast --out "$tmp\fast.mp3" | Select-Object -Last 1)
+$mFastA = if ($fastMp3 -and (Test-Path $fastMp3)) { GetAudioMetrics $fastMp3 } else { @{ Dur = 0 } }
+Check ("--fast stream copy mp3 -> {0:0.00}s" -f $mFastA.Dur) ([Math]::Abs($mFastA.Dur - 4.0) -lt 0.25)
+
+$fastMp4 = (& $exe --trim "$tmp\v.mp4" 1 5 --fast --no-audio --out "$tmp\fast_mute.mp4" | Select-Object -Last 1)
+$mFastV = if ($fastMp4 -and (Test-Path $fastMp4)) { GetAudioMetrics $fastMp4 } else { @{ HasAudio = $true } }
+Check '--fast --no-audio mp4 stream-copies video without audio' ($fastMp4 -and (Test-Path $fastMp4) -and (Get-Item $fastMp4).Length -gt 5000 -and (-not $mFastV.HasAudio))
+
+$fastErr = Join-Path $tmp 'fasterr.txt'
+$fastBad = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --fast --vol 1.5" -NoNewWindow -Wait -PassThru -RedirectStandardError $fastErr
+Check '--fast rejects incompatible re-encode filter cleanly' ($fastBad.ExitCode -ne 0 -and (Get-Content $fastErr -Raw) -match 'cannot be combined')
+
+# Horizontal video mirror (--flip-h on video and frame grab)
+$flipVid = (& $exe --trim "$tmp\v.mp4" 1 3 --flip-h --out "$tmp\fliph.mp4" | Select-Object -Last 1)
+$flipD = GetPngDims (& $exe --frame "$flipVid" 0.5 --out "$tmp\fliph_check.png" | Select-Object -Last 1)
+Check ("video --flip-h produces 640x360 mp4 ({0}x{1})" -f $flipD[0], $flipD[1]) ($flipD[0] -eq 640 -and $flipD[1] -eq 360)
+
+$frFlip = (& $exe --frame "$tmp\v.mp4" 1.0 --flip-h --out "$tmp\grab_flip.png" | Select-Object -Last 1)
+$frOrig = (& $exe --frame "$tmp\v.mp4" 1.0 --out "$tmp\grab_orig.png" | Select-Object -Last 1)
+$flipChanged = $false
+if ($frFlip -and $frOrig -and (Test-Path $frFlip) -and (Test-Path $frOrig)) {
+    $b1 = [IO.File]::ReadAllBytes($frOrig); $b2 = [IO.File]::ReadAllBytes($frFlip)
+    $flipChanged = ($b1.Length -ne $b2.Length) -or ([Convert]::ToBase64String($b1) -ne [Convert]::ToBase64String($b2))
+}
+Check 'video --frame --flip-h mirrors frame pixels' $flipChanged
 
 # Overwrite protection: --out equal to source must fail cleanly
 $owProc = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --out `"$tmp\a.mp3`"" -NoNewWindow -Wait -PassThru
@@ -400,6 +429,14 @@ try {
     $spErr = Join-Path $tmp 'sperr.txt'
     $spP = Start-Process $exe -ArgumentList "--trim `"$tmp\a.wav`" 1 4 --speed 1.5" -NoNewWindow -Wait -PassThru -RedirectStandardError $spErr
     Check 'no-ffmpeg: speed gives clear ffmpeg-needed error' ($spP.ExitCode -ne 0 -and (Get-Content $spErr -Raw) -match 'ffmpeg')
+
+    $fcErr = Join-Path $tmp 'fcerr.txt'
+    $fcP = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --fast" -NoNewWindow -Wait -PassThru -RedirectStandardError $fcErr
+    Check 'no-ffmpeg: --fast gives clear ffmpeg-needed error' ($fcP.ExitCode -ne 0 -and (Get-Content $fcErr -Raw) -match 'ffmpeg')
+
+    $flErr = Join-Path $tmp 'flerr.txt'
+    $flP = Start-Process $exe -ArgumentList "--trim `"$tmp\v.mp4`" 1 4 --flip-h" -NoNewWindow -Wait -PassThru -RedirectStandardError $flErr
+    Check 'no-ffmpeg: --flip-h gives clear ffmpeg-needed error' ($flP.ExitCode -ne 0 -and (Get-Content $flErr -Raw) -match 'ffmpeg')
 
     $ao = (& $exe --trim "$tmp\v.mp4" 1 4 --audio-only | Select-Object -Last 1)
     $env:PATH = $savedPath; $mAo = if ($ao -and (Test-Path $ao)) { GetAudioMetrics $ao } else { @{ Dur = 0 } }
