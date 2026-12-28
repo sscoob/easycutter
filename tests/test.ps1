@@ -26,8 +26,8 @@ $f = { param($n) $tl.GetType().GetField($n) }
 $tl.Measure([Windows.Size]::new(524, 76)); $tl.Arrange([Windows.Rect]::new(0, 0, 524, 76))   # track = 500px for 10s => 50px/s, x = 12 + 50*t
 $call = { param($m, $a)
     $types = @()
-    if ($a -ne $null) { foreach ($x in $a) { $types += $x.GetType() } }
-    $tl.GetType().GetMethod($m, $bf, $null, $types, $null).Invoke($tl, $a)
+    if ($null -ne $a) { foreach ($x in $a) { $types += $x.GetType() } }
+    $tl.GetType().GetMethod($m, $bf, $null, [Type[]]$types, $null).Invoke($tl, $a)
 }
 $get = { param($n) [double](& $f $n).GetValue($tl) }
 $prop = { param($n) [double]$tl.GetType().GetProperty($n, $bf).GetValue($tl) }
@@ -72,6 +72,24 @@ Check 'reset zoom restores 1x' ([Math]::Abs((& $prop 'Zoom') - 1.0) -lt 0.001 -a
 Check 'right-click track snaps closer Start handle to 2s' ([Math]::Abs((& $get 'Start') - 2.0) -lt 0.001 -and [Math]::Abs((& $get 'End') - 8.0) -lt 0.001)
 & $call 'RightSnap' @([double]462)
 Check 'right-click track snaps closer End handle to 9s' ([Math]::Abs((& $get 'End') - 9.0) -lt 0.001 -and [Math]::Abs((& $get 'Start') - 2.0) -lt 0.001)
+
+# Split markers: smart midpoint bisect, drag split marker, slide selection moves splits, remove & clear
+$sp1 = [double](& $call 'AddSplit' @([double]0.0))  # outside [2..9] -> bisects to 5.5s
+Check 'AddSplit outside range bisects to midpoint 5.5s' ([Math]::Abs($sp1 - 5.5) -lt 0.001)
+$sp2 = [double](& $call 'AddSplit' @([double]3.5))
+$segs = & $call 'GetSegments' $null
+Check 'two split markers create 3 segments' ($segs.Count -eq 3 -and [Math]::Abs($sp2 - 3.5) -lt 0.001)
+# Drag split marker at 3.5s (x=187) to 4.0s (x=212)
+& $call 'Press' @([double]187); & $call 'Move' @([double]212); & $call 'Release' $null
+$splitsList = $tl.GetType().GetField('Splits').GetValue($tl)
+Check 'drag split marker moves cleanly to 4.0s' ([Math]::Abs($splitsList[0] - 4.0) -lt 0.01)
+# Slide [2..9] right by +0.5s (+25px) -> splits slide together to [4.5s, 6.0s]
+& $call 'Press' @([double]362, [double]40, [bool]$true); & $call 'Move' @([double]387, [bool]$false); & $call 'Release' $null
+Check 'sliding selection moves split markers together' ([Math]::Abs($splitsList[0] - 4.5) -lt 0.01 -and [Math]::Abs($splitsList[1] - 6.0) -lt 0.01)
+& $call 'RemoveSplitAt' @([int]0)
+Check 'RemoveSplitAt leaves 1 split (2 segments)' ($splitsList.Count -eq 1 -and (& $call 'GetSegments' $null).Count -eq 2)
+& $call 'ClearSplits' $null
+Check 'ClearSplits empties markers' ($splitsList.Count -eq 0)
 
 # ---- 1b. CropOverlay (aspect presets + drag move + clamping) ----
 $co = [Activator]::CreateInstance($asm.GetType('EasyCutter.CropOverlay'))
@@ -317,12 +335,12 @@ if ($rotProbe -and (Test-Path $rotProbe)) {
 }
 Check 'video --rotate 90 produces 360x640 mp4' $rotVidOk
 
-# Filmstrip extraction test (fast single-pass ffmpeg hstack -> 1120x64 frozen BitmapImage)
+# Filmstrip extraction test (fast single-pass ffmpeg hstack -> 16x 160x90 = 2560x90 frozen BitmapImage)
 $fsType = $asm.GetType('EasyCutter.Filmstrip')
 $fsImg = $fsType.GetMethod('Extract', $sbf, $null, @([string], [double], [int], [Threading.CancellationToken]), $null).Invoke($null, @("$tmp\v.mp4", [double]10.0, [int]0, [Threading.CancellationToken]::None))
-Check 'filmstrip extracts frozen 1120x64 video strip' ($fsImg -ne $null -and $fsImg.IsFrozen -and $fsImg.PixelWidth -eq 1120 -and $fsImg.PixelHeight -eq 64)
+Check 'filmstrip extracts frozen 2560x90 (16x 160x90) video strip' ($fsImg -ne $null -and $fsImg.IsFrozen -and $fsImg.PixelWidth -eq 2560 -and $fsImg.PixelHeight -eq 90)
 $fsFlip = $fsType.GetMethod('Extract', $sbf, $null, @([string], [double], [int], [bool], [Threading.CancellationToken]), $null).Invoke($null, @("$tmp\v.mp4", [double]10.0, [int]0, [bool]$true, [Threading.CancellationToken]::None))
-Check 'filmstrip flipH extracts frozen 1120x64 strip' ($fsFlip -ne $null -and $fsFlip.IsFrozen -and $fsFlip.PixelWidth -eq 1120 -and $fsFlip.PixelHeight -eq 64)
+Check 'filmstrip flipH extracts frozen 2560x90 strip' ($fsFlip -ne $null -and $fsFlip.IsFrozen -and $fsFlip.PixelWidth -eq 2560 -and $fsFlip.PixelHeight -eq 90)
 
 function GetPngDims($path) {
     if (-not $path -or -not (Test-Path $path)) { return @(0, 0) }
@@ -389,6 +407,31 @@ if ($frFlip -and $frOrig -and (Test-Path $frFlip) -and (Test-Path $frOrig)) {
 }
 Check 'video --frame --flip-h mirrors frame pixels' $flipChanged
 
+# CollectMediaFiles folder expansion & non-media filtering
+$qDir = Join-Path $tmp 'queue-dir'
+New-Item -ItemType Directory -Force $qDir | Out-Null
+Copy-Item "$tmp\a.mp3" "$qDir\01.mp3"; Copy-Item "$tmp\v.mp4" "$qDir\02.mp4"
+Set-Content "$qDir\notes.txt" 'ignore me'
+$collectM = $appType.GetMethod('CollectMediaFiles', $sbf)
+$qList = $collectM.Invoke($null, @(,[string[]]@($qDir)))
+Check 'CollectMediaFiles expands folder to sorted media files only' ($qList.Count -eq 2 -and $qList[0].EndsWith('01.mp3') -and $qList[1].EndsWith('02.mp4'))
+
+# Multi-clip split export (--split on mp3, --fast on mp4, and --cut-out conflict guard)
+$splitLines = @(& $exe --trim "$tmp\a.mp3" 1 9 --split 3,6 --out "$tmp\split_out.mp3" | Where-Object { $_ -and -not $_.StartsWith('progress ') -and -not $_.StartsWith('part ') })
+$spOk = $splitLines.Count -eq 3
+if ($spOk) {
+    $m1 = GetAudioMetrics $splitLines[0]; $m2 = GetAudioMetrics $splitLines[1]; $m3 = GetAudioMetrics $splitLines[2]
+    $spOk = ([Math]::Abs($m1.Dur - 2.0) -lt 0.15) -and ([Math]::Abs($m2.Dur - 3.0) -lt 0.15) -and ([Math]::Abs($m3.Dur - 3.0) -lt 0.15)
+}
+Check 'split mp3 1-9s at 3,6s produces 3 exact parts (2s, 3s, 3s)' $spOk
+
+$fastSplit = @(& $exe --trim "$tmp\v.mp4" 1 7 --split 4 --fast --out "$tmp\fsplit.mp4" | Where-Object { $_ -and -not $_.StartsWith('progress ') -and -not $_.StartsWith('part ') })
+Check 'split --fast mp4 produces 2 lossless video parts' ($fastSplit.Count -eq 2 -and (Test-Path $fastSplit[0]) -and (Test-Path $fastSplit[1]) -and (Get-Item $fastSplit[0]).Length -gt 4000 -and (Get-Item $fastSplit[1]).Length -gt 4000)
+
+$spCutErr = Join-Path $tmp 'spcut.txt'
+$spCutBad = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 8 --split 4 --cut-out" -NoNewWindow -Wait -PassThru -RedirectStandardError $spCutErr
+Check '--split rejects --cut-out combination cleanly' ($spCutBad.ExitCode -ne 0 -and (Get-Content $spCutErr -Raw) -match 'cannot be combined')
+
 # Overwrite protection: --out equal to source must fail cleanly
 $owProc = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --out `"$tmp\a.mp3`"" -NoNewWindow -Wait -PassThru
 Check 'refuses overwriting source file in place' ($owProc.ExitCode -ne 0)
@@ -417,6 +460,9 @@ try {
 
     $nwc = (& $exe --trim "$tmp\a.wav" 3 7 --cut-out --out "$tmp\noff_cutout.wav" | Select-Object -Last 1)
     Check 'no-ffmpeg: native WAV --cut-out joins outer 6s cleanly' ($nwc -and (Test-Path $nwc) -and (Get-Item $nwc).Length -eq 44 + 6 * 44100 * 2)
+
+    $nws = @(& $exe --trim "$tmp\a.wav" 1 7 --split 4 --vol 0.5 --out "$tmp\noff_split.wav" | Where-Object { $_ -and -not $_.StartsWith('progress ') -and -not $_.StartsWith('part ') })
+    Check 'no-ffmpeg: native WAV --split --vol exports 2 exact 3s parts' ($nws.Count -eq 2 -and (Get-Item $nws[0]).Length -eq 44 + 3 * 44100 * 2 -and (Get-Item $nws[1]).Length -eq 44 + 3 * 44100 * 2)
 
     $fxErr = Join-Path $tmp 'fxerr.txt'
     $fxP = Start-Process $exe -ArgumentList "--trim `"$tmp\a.mp3`" 1 4 --vol 1.5" -NoNewWindow -Wait -PassThru -RedirectStandardError $fxErr
